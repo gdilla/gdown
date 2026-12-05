@@ -43,6 +43,23 @@ describe('installFakeBackend', () => {
     await expect(backend.getFileModifiedTime('/tmp/a.md')).rejects.toMatch('does not exist')
   })
 
+  it('sets an older mtime when asked, and holds a call until released', async () => {
+    const fake = installFakeBackend({ files: { '/tmp/a.md': 'one' } })
+
+    fake.changeOnDisk('/tmp/a.md', 'restored', 5)
+    await expect(backend.getFileModifiedTime('/tmp/a.md')).resolves.toBe(5)
+
+    const finishWrite = fake.hold('write_file')
+    const writing = backend.writeFile('/tmp/a.md', 'two')
+    await Promise.resolve()
+    expect(fake.calls('write_file')).toHaveLength(1)
+    expect(fake.files.get('/tmp/a.md')).toBe('restored')
+
+    finishWrite()
+    await writing
+    expect(fake.files.get('/tmp/a.md')).toBe('two')
+  })
+
   it('lists a directory and resolves paths from the file map', async () => {
     installFakeBackend({ files: { '/p/b.md': '', '/p/a.md': '', '/p/docs/c.md': '' } })
 

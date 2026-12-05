@@ -18,6 +18,7 @@ const baseName = (path: string) => path.split('/').pop() ?? path
  *   backend.fail('write_file', 'disk full')   // rejects with that string
  *   backend.respond('open_file_dialog', '/tmp/a.md')
  *   backend.calls('write_file')               // argument objects, in order
+ *   const finish = backend.hold('write_file') // next write waits for finish()
  *
  * Dialogs resolve to null (cancelled) and the export / AI-file commands to
  * plain defaults until `respond` says otherwise. A command the fake does not
@@ -30,10 +31,10 @@ export function installFakeBackend(options: { files?: Record<string, string> } =
   let clock = 1000
   let session: string | null = null
 
-  function store(path: string, content: string): number {
+  function store(path: string, content: string, modifiedTime = ++clock): number {
     files.set(path, content)
-    modifiedTimes.set(path, ++clock)
-    return clock
+    modifiedTimes.set(path, modifiedTime)
+    return modifiedTime
   }
   for (const [path, content] of Object.entries(options.files ?? {})) store(path, content)
 
@@ -135,14 +136,35 @@ export function installFakeBackend(options: { files?: Record<string, string> } =
     },
     /** A file's current modified time (milliseconds, as `get_file_modified_time` gives it). */
     modifiedTime: (path: string) => modifiedTimes.get(path),
-    /** Another program wrote (content given) or removed (content omitted) the file. */
-    changeOnDisk(path: string, content?: string) {
+    /**
+     * Another program wrote (content given) or removed (content omitted) the
+     * file. The mtime moves forward unless one is given (a restore can set an older one).
+     */
+    changeOnDisk(path: string, content?: string, modifiedTime?: number) {
       if (content === undefined) {
         files.delete(path)
         modifiedTimes.delete(path)
       } else {
-        store(path, content)
+        store(path, content, modifiedTime)
       }
+    },
+    /**
+     * Keep the next call of `command` pending until the returned function is
+     * called; it then runs as usual.
+     */
+    hold(command: string): () => void {
+      const run = handlers[command]
+      if (!run) throw new Error(`fakeBackend: unknown command '${command}'`)
+      let release!: () => void
+      const released = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      handlers[command] = async (args) => {
+        handlers[command] = run
+        await released
+        return run(args)
+      }
+      return release
     },
     /** Make every call of `command` reject with `message`, as a Rust `Err(String)` does. */
     fail(command: string, message: string) {
