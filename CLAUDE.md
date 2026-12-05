@@ -79,6 +79,7 @@ A PR is ready when:
 Leaf/
 ├── src/
 │   ├── App.vue               — Root; keyboard shortcuts, Tauri event listeners, v-if Editor/SourceEditor
+│   ├── liveDocument.ts       — Owner of the editor ↔ tab-state handoff (capture, mode switch, reload)
 │   ├── __tests__/            — Vitest tests (mirrors src/ structure)
 │   ├── components/
 │   │   ├── Editor.vue        — Tiptap WYSIWYG editor (only mounted in wysiwyg mode)
@@ -126,15 +127,27 @@ The WYSIWYG/source switch uses `v-if` in App.vue — **two separate components**
 <SourceEditor v-else />                                  <!-- CodeMirror -->
 ```
 
-**Content handoff protocol:**
-1. WYSIWYG→source: `handleToggleMode()` in Editor.vue calls `flushSnapshot()` (→ `captureState()`
-   serializes `editor.getHTML()` into body `markdown` + `frontmatter`), saves `{ doc: null }`, THEN
-   calls `setMode('source')`. `onBeforeUnmount` sees `unmountForModeSwitch` and only cancels the
-   snapshot timer, so the handoff is not overwritten; any other unmount flushes the pending snapshot.
-2. Source→wysiwyg: SourceEditor's Cmd+/ handler runs `captureEditorState()` (body, front-matter,
-   `doc: null`) before `setMode('wysiwyg')`; Editor.vue `onMounted` → `restoreState()` loads the TipTap
-   JSON `doc` when present and there is no front-matter, otherwise front-matter + markdown as HTML.
-3. Undo boundary: every programmatic load (mount, tab switch, external/conflict reload) resets undo
+**Content handoff protocol** — `src/liveDocument.ts` owns it. Tab state (`Tab.editorState`) is what
+stores read; the mounted editor holds the newest content and registers with the module as its adapter
+(`registerLiveEditor({ capture, load })` on mount, unregistered on unmount). Everything else calls the
+module, never an editor and never a window event:
+1. Make tab state current: `captureLiveDocument()` before any read of a tab's content at a boundary
+   (save, export, copy, session, close, quit). It calls the adapter's `capture` (Editor.vue: flush the
+   200 ms coalesced snapshot; SourceEditor.vue: write its text) and is a no-op returning `false` when no
+   editor is mounted (an image tab, or while the async SourceEditor is still loading).
+2. Switch mode: `toggleEditorMode()`, the same call in both directions and from every entry point (menu,
+   status bar, both editors' Cmd+/). Order: capture → drop the TipTap `doc` when going to source →
+   `editorModeStore.setMode()` (re-decides `sourceOnly`, refuses rich mode with a notice, else changes
+   the preference) → the `v-if` swaps editors. The editor that mounts reads tab state: Editor.vue
+   `onMounted` → `restoreState()` loads the TipTap JSON `doc` when present and there is no front-matter,
+   otherwise front-matter + markdown as HTML.
+3. Reload from disk: `loadDocument(tabId, content)` (autoSave's `applyDiskContent`) writes tab state,
+   then calls the adapter's `load(tabId)`. The editor takes body and front matter from tab state.
+4. Stored shape: editors write their text with `saveDocumentText(tabId, text, rest)`, which splits it
+   as the tab stores it (source-only tabs whole). `tabsStore.saveEditorState` drops `doc` whenever
+   `markdown` is written without one, so only Editor.vue's full capture (JSON + the markdown serialised
+   from it) ever stores a non-null `doc`; nobody else passes `doc: null` by hand.
+5. Undo boundary: every programmatic load (mount, tab switch, external/conflict reload) resets undo
    history — Editor.vue `resetUndoHistory()`, SourceEditor.vue `restoreContent()` → `view.setState()`.
    Never load a document with a plain `setContent`/`dispatch({ changes })` alone (Undo would cross tabs).
 
@@ -145,7 +158,8 @@ behind them):
   The rich editor rewrites what it loads as markdown (a CSV comes back with rows joined), and converts
   the whole document on every edit, so it must never load such a tab.
 - `editorModeStore.mode` is the mode **in effect**: `'source'` whenever the active tab is source-only,
-  otherwise the user's preference. `setMode('wysiwyg')` is refused with a notice on a source-only tab.
+  otherwise the user's preference. Rich mode is refused with a notice on a source-only tab (`setMode`,
+  reached through `toggleEditorMode()`).
   Switching between a rich tab and a source-only tab therefore swaps Editor/SourceEditor through the
   `v-if`, like an image tab does — not through the handoff protocol above.
 - Size only bounds work that is linear in the document. Work that can be quadratic is kept away from
@@ -160,15 +174,15 @@ behind them):
 - `sourceOnly` is a stored decision, re-made at fixed points — never derive it live, or a paste in the
   rich editor would swap editors mid-edit. The points: open, disk reload and session recovery; Save As
   (`setFilePath`); a tab becoming active (a sync watcher on `activeTabId` in `tabs.ts`, so every way of
-  activating a tab is covered); a mode request in either direction (`setMode`, after the outgoing
-  editor's flush); and, growth only, each source-editor edit (the language is switched off inside the
+  activating a tab is covered); a mode request in either direction (`setMode`, which `toggleEditorMode()`
+  calls after the outgoing editor's capture); and, growth only, each source-editor edit (the language is switched off inside the
   crossing transaction itself, by a `transactionExtender`, so a large paste is never parsed; both measure
   the editor's text, and the tab is stored whole from that edit on). SourceEditor and `wordCount` watch the active tab's flag, because it can change without a tab
   switch (SourceEditor swaps its language through `languageCompartment`, keeping cursor and undo).
 - A source-only tab is saved byte for byte: SourceEditor restores CRLF line endings on every read of
   its text (`editorText`), since CodeMirror reads CRLF and writes LF.
 - SourceEditor's `renderedTabId` is the tab whose text is in the editor. On a tab switch it moves only
-  when the new tab is loaded (`pendingTabId` covers the gap): a `gdown:capture-state` in between must
+  when the new tab is loaded (`pendingTabId` covers the gap): a `captureLiveDocument()` in between must
   save the outgoing document to its own tab. Moving it early wrote one tab's text into another.
 - `read_file` takes the open-size limit (`MAX_OPEN_BYTES`, 4 MB) on every call — opening, the
   external-change reload and the save-conflict check — and refuses a larger file before reading it; when
@@ -177,9 +191,10 @@ behind them):
   limit (counted in UTF-8 bytes), since Leaf will not reopen it.
 
 **Keyboard shortcut rule:** Cmd+/ is handled by:
-- `Editor.vue` window listener → wysiwyg→source (calls `handleToggleMode`)
-- `source/SourceEditor.vue` window listener → source→wysiwyg (calls `setMode('wysiwyg')`)
-- App.vue does NOT handle Cmd+/ (removed to prevent double-fire bug)
+- `Editor.vue` window listener (mounted in rich mode) and `source/SourceEditor.vue` window listener
+  (mounted in source mode, with `stopImmediatePropagation`); both call `toggleEditorMode()`
+- App.vue does NOT handle Cmd+/ (removed to prevent double-fire bug); its menu row calls
+  `toggleEditorMode()` for the menu item only
 
 ## Dev Workflow
 
@@ -261,8 +276,10 @@ Exported HTML copies only `.gdown-editor` rules, so content tokens also get ligh
 
 <!-- Say "Add that to CLAUDE.md Common Mistakes" when Claude makes an error -->
 
-- **DO NOT** call `editorModeStore.toggleMode()` directly for WYSIWYG→source — it skips content capture.
-  Use `window.dispatchEvent(new CustomEvent('gdown:toggle-mode'))` instead (Editor.vue handles it).
+- Switch mode for the user with `toggleEditorMode()` (`src/liveDocument.ts`); it is safe from anywhere.
+  `editorModeStore.setMode()` only sets the preference (startup, tests) and does not capture the editor.
+- **DO NOT** read a tab's content at a boundary without `captureLiveDocument()` first, and do not add
+  window events between stores and editors — add to the adapter in `liveDocument.ts` instead.
 - **DO NOT** add Cmd+/ handling to App.vue — it causes double-fire and clears document content.
 - **Cargo lib name** is `leaf_lib` (not `gdown_lib`) — main.rs calls `leaf_lib::run()`.
 - Mermaid and MathJax are **lazy-loaded** — do not add top-level imports of these packages.

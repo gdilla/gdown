@@ -31,7 +31,7 @@ export const useMyStore = defineStore('myStore', () => {
 - `tabs.ts` — Tab CRUD, active tab, content persistence
 - `preferences.ts` — Theme, font, editor settings with localStorage persistence
 - `autoSave.ts` — Debounced save, conflict detection
-- `editorMode.ts` — WYSIWYG/source mode toggle
+- `editorMode.ts` — WYSIWYG/source mode preference and the mode in effect (switch with `toggleEditorMode()`)
 - `sidebar.ts` — File tree visibility and folder state
 - `outline.ts` — Heading extraction and navigation
 - `findReplace.ts` — Search/replace panel state
@@ -40,3 +40,10 @@ export const useMyStore = defineStore('myStore', () => {
 - `wordCount.ts` — Word/character/line counting
 - `session.ts` — Session save/restore
 - `recentFiles.ts` — Recent files tracking
+
+## The live document (`src/liveDocument.ts`, not a store)
+The mounted editor holds newer content than tab state. A store that reads a tab's content at a
+boundary calls `captureLiveDocument()` first; one that replaces a tab's content from disk calls
+`loadDocument(tabId, content)`. Stores never dispatch window events to the editors. In store tests,
+stand in for the editor with `fakeLiveEditor(capture)` from `src/__tests__/helpers/fakeLiveEditor.ts`.
+`saveEditorState` drops the TipTap `doc` whenever `markdown` is written without one.
