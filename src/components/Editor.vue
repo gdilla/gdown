@@ -90,12 +90,7 @@ import { useFindReplaceStore } from '../stores/findReplace'
 import { useEditorSettingsStore } from '../stores/editorSettings'
 import { useTabsStore } from '../stores/tabs'
 import { htmlToMarkdown, markdownToHtml } from '../utils/markdownConverter'
-import {
-  resolveImagePaths,
-  resolveRelativeSrc,
-  unresolveImagePaths,
-  getDocumentDir,
-} from '../utils/imagePathResolver'
+import { getDocumentDir, imageAttrsForFile } from '../utils/imagePathResolver'
 import { assembleFrontMatter, parseFrontMatter } from '../utils/frontmatter'
 import { createCoalescedSnapshotScheduler } from '../utils/coalescedSnapshot'
 import type { EditorState } from '../types/tab'
@@ -122,20 +117,6 @@ let isSwitchingMode = false
 let unmountForModeSwitch = false
 // The tab represented by this mounted editor; activeTabId may already have moved during unmount.
 let renderedTabId: string | null = null
-
-// ──────────────────────────────────────────────────────
-// Image path resolution helpers
-// ──────────────────────────────────────────────────────
-
-/** Convert markdown to HTML with local image paths resolved to asset:// URLs. */
-function mdToHtml(md: string, filePath = tabsStore.activeTab?.filePath ?? null): string {
-  return resolveImagePaths(markdownToHtml(md), getDocumentDir(filePath))
-}
-
-/** Convert HTML to markdown, unresolving asset:// URLs back to relative paths first. */
-function htmlToMd(html: string, filePath = tabsStore.activeTab?.filePath ?? null): string {
-  return htmlToMarkdown(unresolveImagePaths(html, getDocumentDir(filePath)))
-}
 
 let snapshotPending = false
 const snapshotScheduler = createCoalescedSnapshotScheduler(() => {
@@ -353,7 +334,7 @@ function captureState(tabId: string): void {
 
   const { from, to } = editor.value.state.selection
   const filePath = tabsStore.tabs.find((tab) => tab.id === tabId)?.filePath ?? null
-  const serialized = htmlToMd(editor.value.getHTML(), filePath)
+  const serialized = htmlToMarkdown(editor.value.getHTML(), getDocumentDir(filePath))
   const { rawYaml, attributes, body, hasFrontMatter } = parseFrontMatter(serialized)
   tabsStore.saveEditorState(tabId, {
     doc: editor.value.getJSON(),
@@ -419,7 +400,7 @@ function restoreWysiwygState(state: EditorState): void {
     if (state.doc && !state.frontmatter) {
       editor.value.commands.setContent(state.doc, { emitUpdate: false })
     } else if (fullMarkdown) {
-      const html = mdToHtml(fullMarkdown, targetTab?.filePath ?? null)
+      const html = markdownToHtml(fullMarkdown, getDocumentDir(targetTab?.filePath))
       editor.value.commands.setContent(html, { emitUpdate: false })
     } else {
       editor.value.commands.setContent('', { emitUpdate: false })
@@ -547,7 +528,7 @@ function handleFileReloaded(e: Event) {
   // the next render, and this editor must not convert the document meanwhile.
   if (tab?.sourceOnly) return
   const fullMarkdown = assembleFrontMatter(tab?.editorState.frontmatter ?? null, markdown)
-  const html = mdToHtml(fullMarkdown, tab?.filePath ?? null)
+  const html = markdownToHtml(fullMarkdown, getDocumentDir(tab?.filePath))
   isRestoringContent = true
   try {
     editor.value.commands.setContent(html, { emitUpdate: false })
@@ -560,15 +541,6 @@ function handleFileReloaded(e: Event) {
 
 function handleCaptureState() {
   flushSnapshot()
-}
-
-/** POSIX path from `fromDir` to `target`, walking up with `../` when needed. */
-function relativePath(fromDir: string, target: string): string {
-  const from = fromDir.split('/').filter(Boolean)
-  const to = target.split('/').filter(Boolean)
-  let shared = 0
-  while (shared < from.length && shared < to.length - 1 && from[shared] === to[shared]) shared++
-  return [...Array<string>(from.length - shared).fill('..'), ...to.slice(shared)].join('/')
 }
 
 // Handle insert-image event (Cmd+Shift+I): pick a local image with the native dialog.
@@ -589,20 +561,7 @@ async function handleInsertImage() {
   if (typeof selected !== 'string' || !editor.value || tabId === null || tabId !== renderedTabId)
     return
 
-  // Markdown path: relative to a saved document, absolute for an untitled one,
-  // each segment percent-encoded (incl. : ( ) # ?) so it is a valid markdown
-  // destination. It is displayed through the asset protocol and kept as
-  // originalSrc so htmlToMd writes it back unchanged.
   const dir = getDocumentDir(tabsStore.tabs.find((tab) => tab.id === tabId)?.filePath)
-  const markdownPath = (dir ? relativePath(dir, selected) : selected)
-    .split('/')
-    .map((segment) =>
-      encodeURIComponent(segment).replace(
-        /[!'()*]/g,
-        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-      ),
-    )
-    .join('/')
   // A filename may contain line breaks (valid on macOS); a blank line inside alt
   // text would end the paragraph and break the image syntax on reload.
   const alt = (selected.split('/').pop() ?? '')
@@ -614,7 +573,7 @@ async function handleInsertImage() {
     .focus()
     .insertContent({
       type: 'image',
-      attrs: { src: resolveRelativeSrc(markdownPath, dir), alt, originalSrc: markdownPath },
+      attrs: { ...imageAttrsForFile(selected, dir), alt },
     })
     .run()
 }

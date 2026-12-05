@@ -67,6 +67,44 @@ export function resolveRelativeSrc(src: string, documentDir: string | null): str
   return convertFileSrc(normalizePath(source.startsWith('/') ? source : `${documentDir}/${source}`))
 }
 
+/** POSIX path from `fromDir` to `target`, walking up with `../` when needed. */
+function relativePath(fromDir: string, target: string): string {
+  const from = fromDir.split('/').filter(Boolean)
+  const to = target.split('/').filter(Boolean)
+  let shared = 0
+  while (shared < from.length && shared < to.length - 1 && from[shared] === to[shared]) shared++
+  return [...Array<string>(from.length - shared).fill('..'), ...to.slice(shared)].join('/')
+}
+
+/**
+ * The markdown path for a local file: relative to a saved document's folder,
+ * absolute for an untitled one, each segment percent-encoded (incl. : ( ) # ?)
+ * so it is a valid markdown destination. `resolveRelativeSrc` reads it back.
+ */
+export function markdownImagePath(absolutePath: string, documentDir: string | null): string {
+  return (documentDir ? relativePath(documentDir, absolutePath) : absolutePath)
+    .split('/')
+    .map((segment) =>
+      encodeURIComponent(segment).replace(
+        /[!'()*]/g,
+        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+      ),
+    )
+    .join('/')
+}
+
+/**
+ * Image node attributes for a local file inserted into a document (picker,
+ * drop, paste): the URL that displays it and the markdown path saved for it.
+ */
+export function imageAttrsForFile(
+  absolutePath: string,
+  documentDir: string | null,
+): { src: string; originalSrc: string } {
+  const originalSrc = markdownImagePath(absolutePath, documentDir)
+  return { src: resolveRelativeSrc(originalSrc, documentDir), originalSrc }
+}
+
 /** Collapse `.` and `..` segments: Tauri's asset protocol rejects `..` paths with 403. */
 function normalizePath(path: string): string {
   const parts: string[] = []
@@ -107,8 +145,8 @@ export function resolveImagePaths(html: string, documentDir: string | null): str
  * Restore the markdown image paths from resolved asset URLs.
  * 1. Images whose data-original-src still resolves to their src (markdown
  *    load path) get that exact original spelling back.
- * 2. Other asset URLs (input rules, drop, paste) are decoded to a path,
- *    relative to the document when inside its directory, else absolute.
+ * 2. Other asset URLs (typed `![]()`, a document moved by Save As) are decoded
+ *    to a file path and written as `markdownImagePath` writes it.
  *
  * @param html - HTML string (from Tiptap getHTML())
  * @param documentDir - Absolute path to the document's parent directory
@@ -129,11 +167,7 @@ export function unresolveImagePaths(html: string, documentDir: string | null): s
     }
     const path = assetUrlToPath(src)
     if (!path) continue
-    const docPrefix = documentDir ? `${documentDir}/` : null
-    img.setAttribute(
-      'src',
-      encodeURI(docPrefix && path.startsWith(docPrefix) ? path.slice(docPrefix.length) : path),
-    )
+    img.setAttribute('src', markdownImagePath(path, documentDir || null))
   }
   return template.innerHTML
 }

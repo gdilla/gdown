@@ -334,6 +334,17 @@ Some paragraph.
       return outlineStore
     }
 
+    it('renders a section with images the same way the rich editor displays them', () => {
+      const tabs = useTabsStore()
+      tabs.createTab('/docs/notes/doc.md', '# Title\n\n![pic](assets/my%20pic.png)\n')
+      const store = useOutlineStore()
+      store.updateFromMarkdown(tabs.activeTab!.editorState.markdown!)
+
+      expect(store.getSectionContent(0)!.html).toContain(
+        `src="asset://localhost/${encodeURIComponent('/docs/notes/assets/my pic.png')}"`,
+      )
+    })
+
     it('extracts section content between same-level headings', () => {
       const md = `# Title\n\nFirst paragraph.\n\n## Section One\n\nContent of section one.\n\n## Section Two\n\nContent of section two.`
       const store = setupWithMarkdown(md)

@@ -1,8 +1,8 @@
 import Image from '@tiptap/extension-image'
 import { markdownImageInputRule } from './MarkdownImageInputRule'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
-import { invoke, convertFileSrc } from '@tauri-apps/api/core'
-import { getDocumentDir } from '../utils/imagePathResolver'
+import { invoke } from '@tauri-apps/api/core'
+import { getDocumentDir, imageAttrsForFile } from '../utils/imagePathResolver'
 
 /**
  * Get the file path of the currently active document from the tabs store.
@@ -92,16 +92,16 @@ async function copyImageToAssets(file: File): Promise<{ src: string; isRelative:
 }
 
 /**
- * Resolve a relative image src to an asset:// URL for webview display.
- * If the src is already absolute (http, data, blob), returns it as-is.
+ * Image attributes for a copied asset (`src` is its file path relative to the
+ * document): the asset:// URL that displays it and the markdown path saved for
+ * it. A data URL (`isRelative` false) is used as it is.
  */
-async function resolveInsertedSrc(src: string, isRelative: boolean): Promise<string> {
-  if (!isRelative || !src) return src
-  const docPath = await getActiveDocumentPath()
-  if (!docPath) return src
-  const docDir = getDocumentDir(docPath)
-  if (!docDir) return src
-  return convertFileSrc(`${docDir}/${src}`)
+async function insertedImageAttrs(
+  src: string,
+  isRelative: boolean,
+): Promise<{ src: string; originalSrc?: string }> {
+  const docDir = isRelative ? getDocumentDir(await getActiveDocumentPath()) : null
+  return docDir ? imageAttrsForFile(`${docDir}/${src}`, docDir) : { src }
 }
 
 /**
@@ -240,9 +240,8 @@ export const GdownImage = Image.extend({
               copyImageToAssets(imageFile)
                 .then(async ({ src, isRelative }) => {
                   if (!src) return
-                  const resolvedSrc = await resolveInsertedSrc(src, isRelative)
                   const node = view.state.schema.nodes.image!.create({
-                    src: resolvedSrc,
+                    ...(await insertedImageAttrs(src, isRelative)),
                     alt: imageFile.name.replace(/\.[^/.]+$/, ''), // Strip extension for alt text
                   })
                   const tr = view.state.tr.insert(pos.pos, node)
@@ -290,9 +289,8 @@ export const GdownImage = Image.extend({
               copyImageToAssets(namedFile)
                 .then(async ({ src, isRelative }) => {
                   if (!src) return
-                  const resolvedSrc = await resolveInsertedSrc(src, isRelative)
                   const node = view.state.schema.nodes.image!.create({
-                    src: resolvedSrc,
+                    ...(await insertedImageAttrs(src, isRelative)),
                     alt: pasteFileName.replace(/\.[^/.]+$/, ''),
                   })
                   const tr = view.state.tr.replaceSelectionWith(node)

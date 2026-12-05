@@ -8,6 +8,7 @@ import { sourceOnlyNotice, tabSourceOnlyReason } from '../utils/documentLimits'
 import { serializeTabToFile, useAutoSaveStore } from './autoSave'
 import { flushLiveEditorState } from '../utils/flushEditorState'
 import { parseFrontMatter } from '../utils/frontmatter'
+import { getDocumentDir } from '../utils/imagePathResolver'
 
 export interface OutlineHeading {
   /** Unique identifier (based on position in doc) */
@@ -162,8 +163,8 @@ export const useOutlineStore = defineStore('outline', () => {
    * of equal or higher level (lower number), or end of document.
    */
   function getSectionContent(headingIndex: number): { markdown: string; html: string } | null {
-    const tabsStore = useTabsStore()
-    const markdown = tabsStore.activeTab?.editorState?.markdown
+    const tab = useTabsStore().activeTab
+    const markdown = tab?.editorState?.markdown
     if (!markdown || headingIndex < 0 || headingIndex >= headings.value.length) {
       return null
     }
@@ -197,7 +198,7 @@ export const useOutlineStore = defineStore('outline', () => {
       .join('')
       .replace(/(?:\r\n|\r|\n)$/, '')
     const cleanMd = unescapeMarkdown(sectionMd)
-    const sectionHtml = markdownToHtml(cleanMd)
+    const sectionHtml = markdownToHtml(cleanMd, getDocumentDir(tab?.filePath))
     return { markdown: cleanMd, html: sectionHtml }
   }
 
@@ -250,7 +251,7 @@ export const useOutlineStore = defineStore('outline', () => {
     if (format === 'markdown') {
       await copyAsPlainText(cleanMd)
     } else {
-      const html = markdownToHtml(cleanMd)
+      const html = markdownToHtml(cleanMd, getDocumentDir(tab.filePath))
       await copyAsRichText(html, cleanMd)
     }
     return true

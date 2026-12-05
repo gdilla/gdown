@@ -10,6 +10,7 @@ import TurndownService from 'turndown'
 import MarkdownIt from 'markdown-it'
 import type Token from 'markdown-it/lib/token.mjs'
 import { parseFrontMatter, assembleFrontMatter } from './frontmatter'
+import { resolveImagePaths, unresolveImagePaths } from './imagePathResolver'
 
 // ─── Markdown → HTML (for loading into TipTap) ───────────────────────
 
@@ -211,8 +212,11 @@ md.core.ruler.before('inline', 'gfm_lists', (state) => {
  * Convert raw Markdown string to HTML for TipTap consumption.
  * Extracts YAML front-matter and wraps it in a special div for the
  * FrontMatter TipTap extension to parse.
+ *
+ * Local image paths become URLs the webview can display. `documentDir` is the
+ * document's folder; without one (an untitled document) only absolute paths do.
  */
-export function markdownToHtml(markdown: string): string {
+export function markdownToHtml(markdown: string, documentDir: string | null = null): string {
   if (!markdown) return ''
 
   const { hasFrontMatter, rawYaml, body } = parseFrontMatter(markdown)
@@ -230,7 +234,7 @@ export function markdownToHtml(markdown: string): string {
   }
 
   html += md.render(body)
-  return html
+  return resolveImagePaths(html, documentDir)
 }
 
 // ─── HTML → Markdown (for serializing TipTap content) ─────────────────
@@ -862,8 +866,10 @@ function prepareForTurndown(html: string): DocumentFragment {
 
 const MARKED_WHEN_EMPTY = /^(LI|BLOCKQUOTE|P|H[1-6]|CODE)$/
 
-export function htmlToMarkdown(html: string): string {
-  if (!html) return ''
+/** Image URLs are written back as markdown paths, relative to `documentDir` when given. */
+export function htmlToMarkdown(editorHtml: string, documentDir: string | null = null): string {
+  if (!editorHtml) return ''
+  const html = unresolveImagePaths(editorHtml, documentDir)
   chooseMarkers(html)
   const converted = turndown
     .turndown(prepareForTurndown(html))

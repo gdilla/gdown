@@ -230,9 +230,10 @@ describe('unresolveImagePaths', () => {
     )
   })
 
-  it('writes asset URLs outside the document dir as absolute paths', () => {
-    const html = '<img src="asset://localhost/%2Fother%2Fdir%2Fassets%2Fphoto.png">'
-    expect(unresolveImagePaths(html, docDir)).toBe('<img src="/other/dir/assets/photo.png">')
+  // The same path the image picker writes for a file outside the folder.
+  it('writes asset URLs outside the document dir relative to it, with ../', () => {
+    const html = '<img src="asset://localhost/%2FUsers%2Ffoo%2Fshared%2Fphoto.png">'
+    expect(unresolveImagePaths(html, docDir)).toBe('<img src="../shared/photo.png">')
   })
 
   it('decodes asset URLs and re-encodes the markdown path', () => {
