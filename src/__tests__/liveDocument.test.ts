@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { Editor as TiptapEditor } from '@tiptap/core'
 import { EditorView } from '@codemirror/view'
 import { undoDepth } from '@codemirror/commands'
+import { invoke } from '@tauri-apps/api/core'
 import App from '../App.vue'
 import Editor from '../components/Editor.vue'
 import { useTabsStore } from '../stores/tabs'
@@ -13,6 +14,7 @@ import {
   captureLiveDocument,
   loadDocument,
   registerLiveEditor,
+  saveDocumentText,
   toggleEditorMode,
 } from '../liveDocument'
 
@@ -269,5 +271,112 @@ describe('live document: loading content from disk', () => {
     expect(undoDepth(view.state)).toBe(0)
     expect(tab.editorState.markdown).toBe('# Theirs')
     expect(tab.editorState.frontmatter).toBe('title: Disk')
+  })
+})
+
+describe('live document: the stored shape', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('drops the TipTap JSON whenever markdown is written without it', () => {
+    const tabsStore = useTabsStore()
+    const tab = tabsStore.createTab(null, '# One')
+    const doc = { type: 'doc', content: [] }
+
+    tabsStore.saveEditorState(tab.id, { markdown: '# Two', doc })
+    expect(tab.editorState.doc).toEqual(doc)
+
+    // Selection and scroll say nothing about the content: the JSON stays.
+    tabsStore.saveEditorState(tab.id, { selection: { from: 1, to: 1 }, scrollTop: 10 })
+    expect(tab.editorState.doc).toEqual(doc)
+
+    tabsStore.saveEditorState(tab.id, { markdown: '# Three' })
+    expect(tab.editorState.doc).toBeNull()
+  })
+
+  it('stores a markdown tab as body and front matter, and a source-only tab whole', () => {
+    const tabsStore = useTabsStore()
+    const note = tabsStore.createTab('/tmp/note.md', '')
+    const csv = tabsStore.createTab('/tmp/data.csv', '')
+    const text = '---\ntitle: T\n---\nbody'
+
+    saveDocumentText(note.id, text, { scrollTop: 7 })
+    saveDocumentText(csv.id, text)
+
+    expect(note.editorState).toMatchObject({
+      markdown: 'body',
+      frontmatter: 'title: T',
+      frontmatterAttributes: { title: 'T' },
+      scrollTop: 7,
+    })
+    expect(csv.editorState).toMatchObject({
+      markdown: text,
+      frontmatter: null,
+      frontmatterAttributes: {},
+    })
+  })
+})
+
+describe('live document: autosave of the tab being left', () => {
+  let wrapper: VueWrapper | undefined
+  const mockedInvoke = vi.mocked(invoke)
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    mockedInvoke.mockImplementation(async (command) =>
+      command === 'get_file_modified_time' || command === 'write_file' ? 100 : undefined,
+    )
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+    mockedInvoke.mockReset()
+  })
+
+  function writes(): unknown[] {
+    return mockedInvoke.mock.calls.filter(([command]) => command === 'write_file').map((c) => c[1])
+  }
+
+  it('saves an unsettled rich edit to the tab it was typed in when the tab is switched', async () => {
+    const tabsStore = useTabsStore()
+    const first = tabsStore.createTab('/tmp/first.md', '# First')
+    const second = tabsStore.createTab('/tmp/second.md', '# Second')
+    tabsStore.setActiveTab(first.id)
+    wrapper = await mountApp()
+
+    const richEditor = richEditorOf(wrapper)
+    richEditor.commands.insertContentAt(richEditor.state.doc.content.size, '<p>Typed</p>')
+    await flushPromises() // autosave is now scheduled; the rich snapshot is still pending
+    expect(first.editorState.markdown).toBe('# First')
+
+    tabsStore.setActiveTab(second.id)
+    await vi.waitFor(() => expect(writes()).toHaveLength(1))
+
+    expect(writes()).toEqual([{ path: '/tmp/first.md', content: '# First\n\nTyped\n' }])
+    expect(second.editorState.markdown).toBe('# Second')
+    expect(second.isModified).toBe(false)
+  })
+
+  it('saves a source edit to the tab it was typed in when the tab is switched', async () => {
+    const tabsStore = useTabsStore()
+    const first = tabsStore.createTab('/tmp/first.md', '# First')
+    const second = tabsStore.createTab('/tmp/second.md', '# Second')
+    tabsStore.setActiveTab(first.id)
+    wrapper = await mountApp()
+    toggleEditorMode()
+    const view = await sourceViewOf(wrapper)
+
+    view.dispatch({ changes: { from: view.state.doc.length, insert: '\nTyped' } })
+    await flushPromises()
+
+    tabsStore.setActiveTab(second.id)
+    await vi.waitFor(() => expect(writes()).toHaveLength(1))
+
+    expect(writes()).toEqual([{ path: '/tmp/first.md', content: '# First\nTyped' }])
+    expect(second.editorState.markdown).toBe('# Second')
+    expect(second.isModified).toBe(false)
   })
 })

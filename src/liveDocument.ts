@@ -8,6 +8,7 @@
 import { useEditorModeStore } from './stores/editorMode'
 import { useTabsStore } from './stores/tabs'
 import { splitDocument } from './utils/frontmatter'
+import type { EditorState } from './types/tab'
 
 /** What a mounted editor provides. */
 export interface LiveEditor {
@@ -61,12 +62,23 @@ export function toggleEditorMode(): void {
  * editor's only source for both the body and the front matter.
  */
 export function loadDocument(tabId: string, content: string): void {
+  saveDocumentText(tabId, content)
+  liveEditor?.load(tabId)
+}
+
+/**
+ * Write a document's whole text into its tab, in the parts the tab stores:
+ * body and front matter apart, or the text whole for a source-only tab.
+ * `rest` is what the editor captured with it. Only the rich editor passes
+ * `doc`; without one the tab's TipTap JSON is dropped (`saveEditorState`).
+ */
+export function saveDocumentText(
+  tabId: string,
+  text: string,
+  rest: Partial<Pick<EditorState, 'doc' | 'selection' | 'scrollTop'>> = {},
+): void {
   const tabsStore = useTabsStore()
   const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
   if (!tab) return
-  tabsStore.saveEditorState(tabId, {
-    ...splitDocument(content, Boolean(tab.sourceOnly)),
-    doc: null,
-  })
-  liveEditor?.load(tabId)
+  tabsStore.saveEditorState(tabId, { ...splitDocument(text, Boolean(tab.sourceOnly)), ...rest })
 }

@@ -91,9 +91,9 @@ import { useEditorSettingsStore } from '../stores/editorSettings'
 import { useTabsStore } from '../stores/tabs'
 import { htmlToMarkdown, markdownToHtml } from '../utils/markdownConverter'
 import { getDocumentDir, imageAttrsForFile } from '../utils/imagePathResolver'
-import { assembleFrontMatter, parseFrontMatter } from '../utils/frontmatter'
+import { assembleFrontMatter } from '../utils/frontmatter'
 import { createCoalescedSnapshotScheduler } from '../utils/coalescedSnapshot'
-import { registerLiveEditor, toggleEditorMode } from '../liveDocument'
+import { registerLiveEditor, saveDocumentText, toggleEditorMode } from '../liveDocument'
 import type { EditorState } from '../types/tab'
 
 const tabsStore = useTabsStore()
@@ -326,12 +326,8 @@ function captureState(tabId: string): void {
   const { from, to } = editor.value.state.selection
   const filePath = tabsStore.tabs.find((tab) => tab.id === tabId)?.filePath ?? null
   const serialized = htmlToMarkdown(editor.value.getHTML(), getDocumentDir(filePath))
-  const { rawYaml, attributes, body, hasFrontMatter } = parseFrontMatter(serialized)
-  tabsStore.saveEditorState(tabId, {
+  saveDocumentText(tabId, serialized, {
     doc: editor.value.getJSON(),
-    markdown: body,
-    frontmatter: hasFrontMatter ? rawYaml : null,
-    frontmatterAttributes: hasFrontMatter ? attributes : {},
     scrollTop: editorContainer.value?.scrollTop ?? 0,
     selection: { from, to },
   })

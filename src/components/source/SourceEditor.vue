@@ -39,7 +39,7 @@ import { useEditorModeStore } from '../../stores/editorMode'
 import { useEditorSettingsStore } from '../../stores/editorSettings'
 import { useOutlineStore } from '../../stores/outline'
 import { buildSourceEditorSettings } from '../../codemirror/source-editor-settings'
-import { registerLiveEditor, toggleEditorMode } from '../../liveDocument'
+import { registerLiveEditor, saveDocumentText, toggleEditorMode } from '../../liveDocument'
 import type { Tab } from '../../types/tab'
 
 const tabsStore = useTabsStore()
@@ -188,11 +188,12 @@ function buildExtensions(plainText: boolean): Extension[] {
           const tab = renderedTab()
           const outgrown = tab && !tab.sourceOnly && content.length > MAX_RICH_CHARS
           // Body and front-matter are stored separately; source mode works with raw markdown.
-          tabsStore.saveEditorState(tabId, {
-            ...(outgrown ? splitDocument(content, true) : splitTabContent(tabId, content)),
-            doc: null,
-          })
-          if (outgrown) tabsStore.reclassify(tabId)
+          if (outgrown) {
+            tabsStore.saveEditorState(tabId, splitDocument(content, true))
+            tabsStore.reclassify(tabId)
+          } else {
+            saveDocumentText(tabId, content)
+          }
           // Update math preview if visible
           if (mathPreviewVisible.value) {
             updateMathPreview(content)
@@ -336,20 +337,12 @@ function restoreContent(tab: Tab, content: string) {
   refreshOutline()
 }
 
-/** The parts of `content` this tab stores; a source-only tab is stored whole. */
-function splitTabContent(tabId: string, content: string) {
-  const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
-  return splitDocument(content, Boolean(tab?.sourceOnly))
-}
-
 /** Capture raw content and navigation state before a tab or mode change. */
 function captureEditorState(tabId: string): void {
   if (!cmView.value) return
   const content = editorText(cmView.value.state)
   const { from, to } = cmView.value.state.selection.main
-  tabsStore.saveEditorState(tabId, {
-    ...splitTabContent(tabId, content),
-    doc: null,
+  saveDocumentText(tabId, content, {
     scrollTop: cmView.value.scrollDOM.scrollTop,
     selection: { from, to },
   })
