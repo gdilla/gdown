@@ -23,11 +23,11 @@ export const useEditorModeStore = defineStore('editorMode', () => {
   const isWysiwyg = computed(() => mode.value === 'wysiwyg')
   const isSource = computed(() => mode.value === 'source')
 
-  function toggleMode() {
-    setMode(mode.value === 'wysiwyg' ? 'source' : 'wysiwyg')
-  }
-
-  /** Set the preferred mode. Rich mode is refused, with a notice, on a source-only tab. */
+  /**
+   * Set the preferred mode. Rich mode is refused, with a notice, on a source-only tab.
+   * This does not ask the mounted editor for its content: a switch the user
+   * asked for goes through `toggleEditorMode()` in liveDocument.ts.
+   */
   function setMode(newMode: EditorMode) {
     const tab = useTabsStore().activeTab
     // Re-decide on every request, in either direction: the document may have
@@ -46,7 +46,6 @@ export const useEditorModeStore = defineStore('editorMode', () => {
     mode,
     isWysiwyg,
     isSource,
-    toggleMode,
     setMode,
   }
 })

@@ -39,7 +39,7 @@ import { useEditorModeStore } from '../../stores/editorMode'
 import { useEditorSettingsStore } from '../../stores/editorSettings'
 import { useOutlineStore } from '../../stores/outline'
 import { buildSourceEditorSettings } from '../../codemirror/source-editor-settings'
-import { registerLiveEditor } from '../../liveDocument'
+import { registerLiveEditor, toggleEditorMode } from '../../liveDocument'
 import type { Tab } from '../../types/tab'
 
 const tabsStore = useTabsStore()
@@ -519,8 +519,7 @@ function handleKeydown(e: KeyboardEvent) {
   if (e.metaKey && !e.shiftKey && e.key === '/') {
     e.preventDefault()
     e.stopImmediatePropagation() // prevent any other window keydown listeners
-    if (renderedTabId) captureEditorState(renderedTabId)
-    editorModeStore.setMode('wysiwyg')
+    toggleEditorMode()
   }
 }
 

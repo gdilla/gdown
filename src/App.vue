@@ -71,7 +71,7 @@ import { ref, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } fr
 import { emit, type UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { dispatchShortcut, listenForActions, type AppAction } from './appActions'
-import { captureLiveDocument } from './liveDocument'
+import { captureLiveDocument, toggleEditorMode } from './liveDocument'
 import TabBar from './components/tabs/TabBar.vue'
 import Editor from './components/Editor.vue'
 import ImageViewer from './components/ImageViewer.vue'
@@ -357,13 +357,7 @@ const appActions: AppAction[] = [
   // View > Toggle Source Mode (Cmd+/, menu only — see above)
   {
     event: 'menu-toggle-source-mode',
-    run: () => {
-      if (editorModeStore.isWysiwyg) {
-        window.dispatchEvent(new CustomEvent('gdown:toggle-mode'))
-      } else {
-        editorModeStore.setMode('wysiwyg')
-      }
-    },
+    run: toggleEditorMode,
   },
   // View > Toggle Outline Panel
   {

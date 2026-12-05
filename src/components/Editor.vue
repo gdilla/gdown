@@ -93,7 +93,7 @@ import { htmlToMarkdown, markdownToHtml } from '../utils/markdownConverter'
 import { getDocumentDir, imageAttrsForFile } from '../utils/imagePathResolver'
 import { assembleFrontMatter, parseFrontMatter } from '../utils/frontmatter'
 import { createCoalescedSnapshotScheduler } from '../utils/coalescedSnapshot'
-import { registerLiveEditor } from '../liveDocument'
+import { registerLiveEditor, toggleEditorMode } from '../liveDocument'
 import type { EditorState } from '../types/tab'
 
 const tabsStore = useTabsStore()
@@ -114,8 +114,6 @@ let modeIndicatorTimer: ReturnType<typeof setTimeout> | null = null
 let isRestoringContent = false
 // Flag to prevent feedback loops during mode switching
 let isSwitchingMode = false
-// The parent unmounts this component after a WYSIWYG → Source handoff.
-let unmountForModeSwitch = false
 // The tab represented by this mounted editor; activeTabId may already have moved during unmount.
 let renderedTabId: string | null = null
 
@@ -300,7 +298,6 @@ watch(
 function handleToggleMode(): void {
   if (!editorModeStore.isWysiwyg) return
   isSwitchingMode = true
-  unmountForModeSwitch = true
 
   try {
     // Show mode indicator briefly
@@ -310,14 +307,7 @@ function handleToggleMode(): void {
       showModeIndicator.value = false
     }, 800)
 
-    // Flush the coalesced rich snapshot before the parent mounts SourceEditor.
-    flushSnapshot()
-    const tabId = renderedTabId
-    if (tabId) {
-      // Source mode owns raw markdown; discard the old TipTap JSON snapshot.
-      tabsStore.saveEditorState(tabId, { doc: null })
-    }
-    editorModeStore.setMode('source')
+    toggleEditorMode()
   } finally {
     isSwitchingMode = false
   }
@@ -743,24 +733,19 @@ onMounted(() => {
   }
 
   window.addEventListener('gdown:insert-image', handleInsertImage)
-  window.addEventListener('gdown:toggle-mode', handleToggleMode as EventListener)
   window.addEventListener('gdown:file-reloaded', handleFileReloaded)
   unregisterLiveEditor = registerLiveEditor({ capture: flushSnapshot })
   window.addEventListener('keydown', handleKeydown)
 })
 
 onBeforeUnmount(() => {
-  // Save current tab state unless this is the intentional WYSIWYG → Source
-  // handoff, which already wrote body markdown and cleared the TipTap snapshot.
-  if (unmountForModeSwitch) {
-    cancelSnapshot()
-  } else if (renderedTabId) {
-    flushSnapshot()
-  }
+  // Save current tab state. After a WYSIWYG → Source handoff nothing is
+  // pending, so this records selection and scroll only and the cleared TipTap
+  // snapshot stays cleared.
+  if (renderedTabId) flushSnapshot()
 
   if (modeIndicatorTimer) clearTimeout(modeIndicatorTimer)
   window.removeEventListener('gdown:insert-image', handleInsertImage)
-  window.removeEventListener('gdown:toggle-mode', handleToggleMode as EventListener)
   window.removeEventListener('gdown:file-reloaded', handleFileReloaded)
   unregisterLiveEditor?.()
   window.removeEventListener('keydown', handleKeydown)
