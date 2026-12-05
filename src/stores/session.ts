@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { loadSessionState, saveSessionState } from '../backend'
 import { useTabsStore } from './tabs'
 import { useSidebarStore } from './sidebar'
 import { captureLiveDocument } from '../liveDocument'
@@ -131,7 +131,7 @@ export const useSessionStore = defineStore('session', () => {
       while (nextState) {
         queuedState = null
         try {
-          await invoke('save_session_state', { state: JSON.stringify(nextState, null, 2) })
+          await saveSessionState(JSON.stringify(nextState, null, 2))
         } catch (err) {
           console.error('Failed to save session state:', err)
           await notifySessionSaveFailure()
@@ -151,7 +151,7 @@ export const useSessionStore = defineStore('session', () => {
    */
   async function loadSession(): Promise<SessionState | null> {
     try {
-      const json = await invoke<string | null>('load_session_state')
+      const json = await loadSessionState()
       if (!json) return null
 
       const state = JSON.parse(json) as SessionState

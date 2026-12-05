@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { getFileModifiedTime, readFile, saveFileDialog, writeFile } from '../backend'
 import { usePreferencesStore } from './preferences'
 import { useTabsStore } from './tabs'
 import { assembleFrontMatter } from '../utils/frontmatter'
@@ -121,9 +121,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
 
   async function promptForSaveLocation(defaultName: string): Promise<string | null> {
     try {
-      return await invoke<string | null>('save_file_dialog', {
-        defaultName: defaultName || 'Untitled.md',
-      })
+      return await saveFileDialog(defaultName || 'Untitled.md')
     } catch (err) {
       console.error('Save dialog error:', err)
       return null
@@ -139,9 +137,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
 
   async function trackFileModifiedTime(filePath: string): Promise<void> {
     try {
-      knownModifiedTimes.value[filePath] = await invoke<number>('get_file_modified_time', {
-        path: filePath,
-      })
+      knownModifiedTimes.value[filePath] = await getFileModifiedTime(filePath)
     } catch {
       // New or temporarily unavailable files have no conflict baseline yet.
     }
@@ -177,7 +173,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
     const needsRecoveryConflict = recoveryTabsNeedingConflict.has(tabId)
     const knownModTime = knownModifiedTimes.value[filePath]
     try {
-      const currentModTime = await invoke<number>('get_file_modified_time', { path: filePath })
+      const currentModTime = await getFileModifiedTime(filePath)
       if (
         !needsRecoveryConflict &&
         // Any difference is a change: git checkout and rsync -t can set an older mtime.
@@ -186,10 +182,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
         return 'overwrite'
       }
 
-      const diskContent = await invoke<string>('read_file', {
-        path: filePath,
-        maxBytes: MAX_OPEN_BYTES,
-      })
+      const diskContent = await readFile(filePath, MAX_OPEN_BYTES)
       conflictDialog.value = { tabId, filePath, diskContent, modifiedTime: currentModTime }
       return await new Promise<'overwrite' | 'cancel'>((resolve) => {
         conflictResolver = resolve
@@ -247,10 +240,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
   async function writeFileToDisk(filePath: string, content: string): Promise<void> {
     // write_file returns the mtime of the file it wrote. A separate stat could
     // trust an external write that landed in between as our own baseline.
-    knownModifiedTimes.value[filePath] = await invoke<number>('write_file', {
-      path: filePath,
-      content,
-    })
+    knownModifiedTimes.value[filePath] = await writeFile(filePath, content)
 
     // The save is never refused, but `read_file` will not open this file again.
     // UTF-8 is at most three bytes per UTF-16 unit, so most saves skip the count.
@@ -504,17 +494,12 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
       const observedRevision = tab.contentRevision
 
       try {
-        const currentModTime = await invoke<number>('get_file_modified_time', {
-          path: filePath,
-        })
+        const currentModTime = await getFileModifiedTime(filePath)
         if (currentModTime === knownModTime) continue
 
         let diskContent: string
         try {
-          diskContent = await invoke<string>('read_file', {
-            path: filePath,
-            maxBytes: MAX_OPEN_BYTES,
-          })
+          diskContent = await readFile(filePath, MAX_OPEN_BYTES)
         } catch (err) {
           // The file changed and cannot be read (it may have outgrown the open
           // limit), so the copy on screen is stale. Say so once per disk revision.

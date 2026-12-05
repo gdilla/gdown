@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import * as backend from '../backend'
 import type { FileNode, BreadcrumbSegment } from '../types/filetree'
 import { useRecentFilesStore } from './recentFiles'
 
@@ -176,7 +176,7 @@ export const useSidebarStore = defineStore('sidebar', () => {
     error.value = null
 
     try {
-      const children = await invoke<FileNode[]>('read_directory_shallow', { path })
+      const children = await backend.readDirectoryShallow(path)
       if (requestId !== folderRequestId) return
 
       const rootName = path.split('/').filter(Boolean).pop() ?? path
@@ -216,7 +216,7 @@ export const useSidebarStore = defineStore('sidebar', () => {
     directoryErrors.value = nextErrors
 
     try {
-      const children = await invoke<FileNode[]>('read_directory_shallow', { path })
+      const children = await backend.readDirectoryShallow(path)
       if (childrenRequestIds.get(path) !== requestId || !fileTree.value) return
       setDirectoryChildren(fileTree.value, path, children)
     } catch (e) {
@@ -271,7 +271,7 @@ export const useSidebarStore = defineStore('sidebar', () => {
    */
   async function openFolderDialog(): Promise<void> {
     try {
-      const path = await invoke<string | null>('open_folder_dialog')
+      const path = await backend.openFolderDialog()
       if (path) {
         await openFolder(path)
       }

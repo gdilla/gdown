@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { checkPandoc } from '../backend'
 import { open } from '@tauri-apps/plugin-dialog'
 
 // ─── Export Settings Types ───
@@ -95,7 +95,7 @@ export const useExportSettingsStore = defineStore('exportSettings', () => {
 
   async function detectPandoc(): Promise<void> {
     try {
-      const info = await invoke<{ path: string; version: string }>('check_pandoc')
+      const info = await checkPandoc()
       pandocAvailable.value = true
       pandocVersion.value = info.version
       detectedPandocPath.value = info.path

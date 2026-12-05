@@ -1,13 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
-
-/** Matches the Rust FileInfo struct returned by list_files_with_mtime */
-export interface FileInfo {
-  name: string
-  path: string
-  modified_at: number
-}
+import { findClaudeProjectDir, findInstructionFiles, listFilesWithMtime } from '../backend'
 
 /** Categorized AI file for display in the sidebar */
 export interface AiFile {
@@ -56,22 +49,16 @@ export const useAiFilesStore = defineStore('aiFiles', () => {
 
     try {
       // Find the Claude project directory
-      const projectDir = await invoke<string | null>('find_claude_project_dir', {
-        projectPath: projectRootPath,
-      })
+      const projectDir = await findClaudeProjectDir(projectRootPath)
       if (currentRequestId !== requestId) return
 
       // Find instruction files (CLAUDE.md, AGENTS.md) in project tree + global
-      const instructionPaths = await invoke<string[]>('find_instruction_files', {
-        projectPath: projectRootPath,
-      })
+      const instructionPaths = await findInstructionFiles(projectRootPath)
       if (currentRequestId !== requestId) return
 
       let nextMemoryFiles: AiFile[] = []
       if (projectDir) {
-        const allFiles = await invoke<FileInfo[]>('list_files_with_mtime', {
-          dirPath: projectDir,
-        })
+        const allFiles = await listFilesWithMtime(projectDir)
 
         if (currentRequestId !== requestId) return
 
