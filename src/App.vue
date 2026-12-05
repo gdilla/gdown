@@ -314,6 +314,8 @@ let unlistenCopyRichText: UnlistenFn | null = null
 let unlistenPrintPdf: UnlistenFn | null = null
 let unlistenOpenByPath: UnlistenFn | null = null
 let unlistenExitRequested: UnlistenFn | null = null
+let unlistenToggleTypewriterMode: UnlistenFn | null = null
+let unlistenSetTheme: UnlistenFn | null = null
 
 /** Handle keyboard shortcuts */
 function handleKeydown(e: KeyboardEvent) {
@@ -569,7 +571,7 @@ onMounted(async () => {
     })
 
     // View > Typewriter Mode (F9) — keep cursor vertically centered
-    await listen('menu-toggle-typewriter-mode', () => {
+    unlistenToggleTypewriterMode = await listen('menu-toggle-typewriter-mode', () => {
       if (appActionsBlocked()) return
       typewriterModeStore.toggle()
     })
@@ -639,7 +641,7 @@ onMounted(async () => {
     })
 
     // Themes menu
-    await listen<string>('menu-set-theme', (event) => {
+    unlistenSetTheme = await listen<string>('menu-set-theme', (event) => {
       if (appActionsBlocked()) return
       preferencesStore.theme = event.payload as import('./stores/preferences').ThemeMode
     })
@@ -749,6 +751,8 @@ onUnmounted(() => {
   if (unlistenPrintPdf) unlistenPrintPdf()
   unlistenOpenByPath?.()
   unlistenExitRequested?.()
+  unlistenToggleTypewriterMode?.()
+  unlistenSetTheme?.()
 })
 </script>
 
