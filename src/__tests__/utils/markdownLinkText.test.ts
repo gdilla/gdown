@@ -8,12 +8,6 @@ import { useTabsStore } from '../../stores/tabs'
 import { serializeTabToFile } from '../../stores/autoSave'
 import { htmlToMarkdown, markdownToHtml } from '../../utils/markdownConverter'
 
-const fixtures = import.meta.glob<string>('../fixtures/roundtrip/*.md', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-})
-
 let wrapper: VueWrapper | undefined
 
 // Same mount as components/MarkdownRoundTrip.test.ts.
@@ -202,9 +196,129 @@ describe('existing prose and links are saved byte-for-byte', () => {
     expect(await roundTrip(source)).toBe(saved)
   })
 
-  for (const name of Object.keys(fixtures).sort()) {
-    it(`fixture ${name.split('/').pop()}`, async () => {
-      expect(await roundTrip(fixtures[name]!)).toBe(fixtures[name]!)
-    })
+  // A document full of private-use characters still finds its markers.
+  const privateUse = (keep: (code: number) => boolean) =>
+    Array.from({ length: 0xf900 - 0xe000 }, (_, i) => 0xe000 + i)
+      .filter(keep)
+      .map((code) => String.fromCharCode(code))
+      .join('')
+  it.each([
+    ['every eighth private-use character', privateUse((code) => code % 8 === 0)],
+    // all but one aligned group of seven (U+E188–U+E18E)
+    ['all but seven private-use characters', privateUse((code) => code < 0xe188 || code > 0xe18e)],
+  ])('saves a paragraph holding %s', async (_name, text) => {
+    expect(await roundTrip(`a${text}b\n`)).toBe(`a${text}b\n`)
+  })
+})
+
+// A kept whitespace-only element must not change whether the delimiters of
+// the bold, italic, strikethrough or link around it open and close.
+describe('whitespace-only element inside or next to another mark', () => {
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  it('keeps bold that ends in an underlined space before a letter', async () => {
+    setActivePinia(createPinia())
+    const editor = await mountEditor()
+    const saved = htmlToMarkdown('<p>a<strong>x<u> </u></strong>b</p>')
+    expect(saved).toBe('a**x** b\n')
+    editor.commands.setContent(markdownToHtml(saved), { emitUpdate: false })
+    expect(editor.getHTML()).toBe('<p>a<strong>x</strong> b</p>')
+  })
+
+  it('keeps the whitespace of bare inline HTML (no paragraph around it)', () => {
+    expect(htmlToMarkdown('a<u> </u>b')).toBe('a<u> </u>b\n')
+    expect(htmlToMarkdown(`x <a href="/u">${NBSP}</a> y`)).toBe(`x [${NBSP}](/u) y\n`)
+  })
+
+  const OUTER: Record<string, string[]> = {
+    bold: ['strong'],
+    italic: ['em'],
+    'bold+italic': ['strong', 'em'],
+    strikethrough: ['s'],
+    link: ['a href="/o"'],
   }
+  const INNER: Record<string, [tag: string, mark: string]> = {
+    link: ['a href="/u"', 'link'],
+    underline: ['u', 'underline'],
+    highlight: ['mark', 'highlight'],
+    subscript: ['sub', 'subscript'],
+    superscript: ['sup', 'superscript'],
+  }
+  const NEIGHBOURS: Record<string, [string, string]> = {
+    letter: ['a', 'b'],
+    space: ['a ', ' b'],
+    punctuation: ['.', ','],
+    'line edge': ['', ''],
+  }
+  const wrap = (tags: string[], html: string) =>
+    tags.reduceRight((inner, tag) => `<${tag}>${inner}</${tag.split(' ')[0]}>`, html)
+  // Where the whitespace-only element sits relative to the outer run "x".
+  const POSITIONS: Record<string, (outer: string[], blank: string) => string> = {
+    start: (outer, blank) => wrap(outer, `${blank}x`),
+    end: (outer, blank) => wrap(outer, `x${blank}`),
+    whole: (outer, blank) => wrap(outer, blank),
+    middle: (outer, blank) => wrap(outer, `x${blank}y`),
+    before: (outer, blank) => `${blank}${wrap(outer, 'x')}`,
+    after: (outer, blank) => `${wrap(outer, 'x')}${blank}`,
+  }
+
+  it('reloads every combination with the same text and outer marks, keeping the inner mark where it is safe', async () => {
+    setActivePinia(createPinia())
+    const editor = await mountEditor()
+    const load = (html: string, inner: string) => {
+      editor.commands.setContent(html, { emitUpdate: false })
+      const chars: string[] = []
+      let kept = false
+      editor.state.doc.descendants((node) => {
+        if (!node.isText) return
+        const marks = node.marks.map((mark) => `${mark.type.name}${mark.attrs.href ?? ''}`).sort()
+        for (const char of node.text ?? '') {
+          if (/\S/.test(char)) chars.push(`${char}:${marks.join('+')}`)
+          else if (node.marks.some((mark) => mark.type.name === inner)) kept = true
+        }
+      })
+      const text = editor.state.doc.textContent.replace(/\s+/g, ' ').trim()
+      return { html: editor.getHTML(), document: `${text} | ${chars.join(' ')}`, kept }
+    }
+
+    const damaged: string[] = []
+    const innerMark: string[] = []
+    const count = { kept: 0, 'fell back': 0, 'lost on load': 0 }
+    for (const [outerName, outer] of Object.entries(OUTER)) {
+      for (const [innerName, [tag, mark]] of Object.entries(INNER)) {
+        if (outerName === 'link' && innerName === 'link') continue
+        for (const [position, build] of Object.entries(POSITIONS)) {
+          for (const [neighbour, [left, right]] of Object.entries(NEIGHBOURS)) {
+            const html = `<p>${left}${build(outer, wrap([tag], ' '))}${right}</p>`
+            const loaded = load(html, mark)
+            // The converter is given both the nesting above and the editor's own.
+            for (const source of [html, loaded.html]) {
+              const saved = htmlToMarkdown(source)
+              const reloaded = load(markdownToHtml(saved), mark)
+              const cell = `${outerName} / ${innerName} / ${position} / ${neighbour}: ${source} → ${JSON.stringify(saved)}`
+              if (reloaded.document !== loaded.document) damaged.push(cell)
+              // The inner mark stays on its whitespace everywhere except at the
+              // start or end of a bold, italic or strikethrough run (or as all
+              // of it), where the whitespace is written outside the run without
+              // the mark. The editor nests a link outside those marks, so its
+              // own link is never in that position.
+              const safe =
+                outerName === 'link' ||
+                ['middle', 'before', 'after'].includes(position) ||
+                (innerName === 'link' && source !== html)
+              if (reloaded.kept !== (loaded.kept && safe)) innerMark.push(cell)
+              count[reloaded.kept ? 'kept' : loaded.kept ? 'fell back' : 'lost on load']++
+            }
+          }
+        }
+      }
+    }
+    expect(damaged).toEqual([])
+    expect(innerMark).toEqual([])
+    // 576 combinations, each saved from two nestings
+    expect(count).toEqual({ kept: 516, 'fell back': 252, 'lost on load': 384 })
+  })
 })

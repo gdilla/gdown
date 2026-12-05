@@ -354,10 +354,9 @@ const markers = {
   colon: '\uE004',
   at: '\uE005',
   empty: '\uE006',
-  blank: '\uE007',
   any: /[\uE000-\uE005]/,
 }
-const MARKER_NAMES = ['dollar', 'open', 'close', 'bang', 'colon', 'at', 'empty', 'blank'] as const
+const MARKER_NAMES = ['dollar', 'open', 'close', 'bang', 'colon', 'at', 'empty'] as const
 
 function chooseMarkers(html: string): void {
   // Front matter travels percent-encoded in an attribute; check its text too.
@@ -374,8 +373,8 @@ function chooseMarkers(html: string): void {
     const chars = Array.from({ length: count }, (_, i) => String.fromCharCode(base + i))
     if (chars.every((char) => !input.includes(char))) {
       MARKER_NAMES.forEach((name, i) => (markers[name] = chars[i]!))
-      // every marker except `empty` and `blank` stands for a literal character
-      markers.any = new RegExp(`[${chars.slice(0, count - 2).join('')}]`)
+      // every marker except `empty` stands for a literal character
+      markers.any = new RegExp(`[${chars.slice(0, count - 1).join('')}]`)
       return
     }
   }
@@ -882,15 +881,23 @@ function prepareForTurndown(html: string): DocumentFragment {
       }
     }
     // Turndown writes a link or inline-HTML mark whose text is only whitespace
-    // as `[](url)` or as nothing, with the whitespace outside it. Markers at
-    // both ends keep the text inside (`[ ](url)`, `<u> </u>`).
+    // as `[](url)` or as nothing, with the whitespace outside it. A marker at
+    // each end keeps the text inside (`[ ](url)`, `<u> </u>`).
     if (
       KEPT_WHEN_BLANK.test(element.nodeName) &&
+      (element.nodeName !== 'A' || element.getAttribute('href')) &&
       /^\s+$/.test(element.textContent ?? '') &&
       !element.querySelector('img, br')
     ) {
-      element.prepend(markers.blank)
-      element.append(markers.blank)
+      if (!atEmphasisEdge(element)) {
+        element.prepend(markers.empty)
+        element.append(markers.empty)
+      } else if (element.nodeName === 'A') {
+        // not kept: unwrapped, so that no empty link `[](url)` is written
+        pending.push(...childElements(element))
+        element.replaceWith(...element.childNodes)
+        continue
+      }
     }
     for (let child = element.firstElementChild; child; child = child.nextElementSibling) {
       pending.push(child)
@@ -902,6 +909,28 @@ function prepareForTurndown(html: string): DocumentFragment {
 const MARKED_WHEN_EMPTY = /^(LI|BLOCKQUOTE|P|H[1-6]|CODE)$/
 const KEPT_WHEN_BLANK = /^(A|U|MARK|SUB|SUP)$/
 
+/**
+ * Whether `element` starts or ends the text of a bold, italic or strikethrough
+ * run around it. Kept there, `a**x<u> </u>**b` would no longer close the bold
+ * (a delimiter next to `<` or `[` is judged by its other side), so the
+ * whitespace goes outside the run instead and loses its own mark.
+ */
+function atEmphasisEdge(element: Element): boolean {
+  let first = true
+  let last = true
+  for (let node = element; node.parentElement; node = node.parentElement) {
+    for (let sibling = node.previousSibling; sibling; sibling = sibling.previousSibling) {
+      if (/\S/.test(sibling.textContent ?? '')) first = false
+    }
+    for (let sibling = node.nextSibling; sibling; sibling = sibling.nextSibling) {
+      if (/\S/.test(sibling.textContent ?? '')) last = false
+    }
+    if (!first && !last) return false
+    if (/^(STRONG|B|EM|I|S|DEL)$/.test(node.parentElement.nodeName)) return true
+  }
+  return false
+}
+
 /** Image URLs are written back as markdown paths, relative to `documentDir` when given. */
 export function htmlToMarkdown(editorHtml: string, documentDir: string | null = null): string {
   if (!editorHtml) return ''
@@ -909,8 +938,9 @@ export function htmlToMarkdown(editorHtml: string, documentDir: string | null = 
   chooseMarkers(html)
   const converted = turndown
     .turndown(prepareForTurndown(html))
-    .replace(new RegExp(` ?${markers.empty}`, 'g'), '')
-  const markdown = resolveLiterals(replaceAll(converted, markers.blank, ''))
+    // (a space after a marker is the whitespace-only text kept above)
+    .replace(new RegExp(`(?:(?<!${markers.empty}) )?${markers.empty}`, 'g'), '')
+  const markdown = resolveLiterals(converted)
   // Files end with a newline, like the markdown they were loaded from.
   return markdown ? `${markdown}\n` : ''
 }
