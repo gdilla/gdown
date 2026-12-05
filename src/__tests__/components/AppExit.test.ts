@@ -3,6 +3,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
 import App from '../../App.vue'
+import { installFakeBackend } from '../helpers/fakeBackend'
 import { useExportStore } from '../../stores/export'
 import { useTabsStore } from '../../stores/tabs'
 
@@ -42,14 +43,8 @@ describe('App quit during an export', () => {
     localStorage.clear()
     setActivePinia(createPinia())
     listeners.clear()
-    mockedInvoke.mockReset()
-    mockedInvoke.mockImplementation(async (command) => {
-      // Pandoc never finishes within this test.
-      if (command === 'export_document') return new Promise(() => {}) as never
-      if (command === 'get_pending_open_files') return [] as never
-      if (command === 'get_export_config') return { extra_args: [] } as never
-      return null as never
-    })
+    // Pandoc never finishes within this test.
+    installFakeBackend().hold('export_document')
   })
 
   afterEach(() => {

@@ -3,6 +3,7 @@ import { shallowMount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
 import App from '../../App.vue'
+import { installFakeBackend } from '../helpers/fakeBackend'
 import { useTabsStore } from '../../stores/tabs'
 import { usePreferencesStore } from '../../stores/preferences'
 
@@ -24,10 +25,7 @@ describe('App open-file events while a modal blocks app actions', () => {
 
   beforeEach(async () => {
     handlers.clear()
-    mockedInvoke.mockReset()
-    mockedInvoke.mockImplementation((cmd: string) =>
-      Promise.resolve(cmd === 'get_pending_open_files' ? [] : null),
-    )
+    installFakeBackend()
     setActivePinia(createPinia())
     wrapper = shallowMount(App)
     await flushPromises()
