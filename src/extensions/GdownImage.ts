@@ -1,7 +1,7 @@
 import Image from '@tiptap/extension-image'
 import { markdownImageInputRule } from './MarkdownImageInputRule'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
-import { invoke } from '@tauri-apps/api/core'
+import * as backend from '../backend'
 import { getDocumentDir, imageAttrsForFile } from '../utils/imagePathResolver'
 
 /**
@@ -56,10 +56,7 @@ async function copyImageToAssets(file: File): Promise<{ src: string; isRelative:
 
   if (nativePath) {
     try {
-      const relativePath = await invoke<string>('copy_image_to_assets', {
-        imagePath: nativePath,
-        documentPath,
-      })
+      const relativePath = await backend.copyImageToAssets(nativePath, documentPath)
       return { src: relativePath, isRelative: true }
     } catch (err) {
       console.warn('Failed to copy image to assets via native path:', err)
@@ -70,11 +67,7 @@ async function copyImageToAssets(file: File): Promise<{ src: string; isRelative:
   try {
     const arrayBuffer = await file.arrayBuffer()
     const imageBytes = Array.from(new Uint8Array(arrayBuffer))
-    const relativePath = await invoke<string>('write_image_to_assets', {
-      imageBytes,
-      fileName: file.name,
-      documentPath,
-    })
+    const relativePath = await backend.writeImageToAssets(imageBytes, documentPath, file.name)
     return { src: relativePath, isRelative: true }
   } catch {
     // Final fallback: base64 data URL

@@ -5,7 +5,7 @@
  * copying rich text to the clipboard, and triggering print/PDF export.
  */
 
-import { invoke } from '@tauri-apps/api/core'
+import { printSupported, saveFileDialog, writeFile } from '../backend'
 import katex from 'katex'
 import { stripInteractiveElements } from './mermaidSvg'
 
@@ -238,17 +238,14 @@ export async function exportToHtml(
   const html = buildStandaloneHtml(renderedBody, css, title)
 
   // Show save dialog with HTML filter
-  const path = await invoke<string | null>('save_file_dialog', {
-    defaultName: defaultFileName,
-    format: 'html',
-  })
+  const path = await saveFileDialog(defaultFileName, 'html')
 
   if (!path) {
     throw new Error('Export cancelled by user')
   }
 
   // Write the file
-  await invoke('write_file', { path, content: html })
+  await writeFile(path, html)
 
   return path
 }
@@ -291,7 +288,7 @@ let printRoot: HTMLElement | null = null
 export async function printDocument(content: PrintContent): Promise<void> {
   // Before macOS 11 the webview has no print operation, and the print command
   // then does nothing without saying so. Anything but an explicit "no" prints.
-  if ((await invoke('print_supported')) === false) {
+  if ((await printSupported()) === false) {
     throw new Error('Printing needs macOS 11 or later.')
   }
   // ponytail: the hidden copy stays in the page until the next print — the native

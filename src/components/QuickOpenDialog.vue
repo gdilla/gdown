@@ -24,15 +24,9 @@
 
 <script setup lang="ts">
 import { ref, nextTick, onMounted, onUnmounted } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { resolveFilePath } from '../backend'
 import { useTabsStore } from '../stores/tabs'
 import { useSidebarStore } from '../stores/sidebar'
-
-interface ResolveResult {
-  canonical_path: string
-  exists: boolean
-  is_file: boolean
-}
 
 const tabsStore = useTabsStore()
 const sidebarStore = useSidebarStore()
@@ -68,10 +62,7 @@ async function submit() {
   if (!path) return
 
   try {
-    const result = await invoke<ResolveResult>('resolve_file_path', {
-      path,
-      baseDir: sidebarStore.rootPath ?? undefined,
-    })
+    const result = await resolveFilePath(path, sidebarStore.rootPath ?? undefined)
 
     if (!result.exists) {
       error.value = 'File does not exist'
