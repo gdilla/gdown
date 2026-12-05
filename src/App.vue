@@ -71,6 +71,7 @@ import { ref, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } fr
 import { emit, type UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { dispatchShortcut, listenForActions, type AppAction } from './appActions'
+import { captureLiveDocument } from './liveDocument'
 import TabBar from './components/tabs/TabBar.vue'
 import Editor from './components/Editor.vue'
 import ImageViewer from './components/ImageViewer.vue'
@@ -253,7 +254,7 @@ async function handleExitRequested(): Promise<void> {
   try {
     // Snapshot live editor state before any discard decision can clear a
     // recovery tab. The tab list remains open for the final session save.
-    window.dispatchEvent(new Event('gdown:capture-state'))
+    captureLiveDocument()
     if (!(await tabsStore.prepareCloseAll())) {
       await invoke('cancel_exit')
       return
@@ -499,7 +500,7 @@ function handleKeydown(e: KeyboardEvent) {
 function handleBeforeUnload() {
   if (exitApproved || exitInProgress) return
   // Capture the live editor's body, front-matter, cursor, and scroll first.
-  window.dispatchEvent(new Event('gdown:capture-state'))
+  captureLiveDocument()
   void sessionStore.saveSession()
 }
 
@@ -573,7 +574,7 @@ watch(
 )
 
 onUnmounted(() => {
-  if (!exitApproved) window.dispatchEvent(new Event('gdown:capture-state'))
+  if (!exitApproved) captureLiveDocument()
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('beforeunload', handleBeforeUnload)
   window.removeEventListener('gdown:print', handlePrintRequest)

@@ -8,6 +8,7 @@ import SourceEditor from '../../../components/source/SourceEditor.vue'
 import { useTabsStore } from '../../../stores/tabs'
 import { useEditorModeStore } from '../../../stores/editorMode'
 import { useOutlineStore } from '../../../stores/outline'
+import { captureLiveDocument } from '../../../liveDocument'
 
 interface SourceEditorApi {
   openFind: () => void
@@ -173,7 +174,7 @@ describe('SourceEditor find and outline', () => {
       [11, 16],
     ])
     const main = view.state.selection.main
-    window.dispatchEvent(new Event('gdown:capture-state'))
+    captureLiveDocument()
     expect(tab.editorState.selection).toEqual({ from: main.from, to: main.to })
     expect(tab.editorState.markdown).toBe('alpha beta alpha')
   })

@@ -39,6 +39,7 @@ import { useEditorModeStore } from '../../stores/editorMode'
 import { useEditorSettingsStore } from '../../stores/editorSettings'
 import { useOutlineStore } from '../../stores/outline'
 import { buildSourceEditorSettings } from '../../codemirror/source-editor-settings'
+import { registerLiveEditor } from '../../liveDocument'
 import type { Tab } from '../../types/tab'
 
 const tabsStore = useTabsStore()
@@ -509,7 +510,7 @@ function handleFileReloaded(e: Event) {
   })
 }
 
-function handleCaptureState() {
+function captureRenderedTab(): void {
   if (renderedTabId) captureEditorState(renderedTabId)
 }
 
@@ -522,6 +523,8 @@ function handleKeydown(e: KeyboardEvent) {
     editorModeStore.setMode('wysiwyg')
   }
 }
+
+let unregisterLiveEditor: (() => void) | null = null
 
 onMounted(() => {
   const tab = tabsStore.activeTab
@@ -536,14 +539,14 @@ onMounted(() => {
   refreshOutline()
   window.addEventListener('keydown', handleKeydown)
   window.addEventListener('gdown:file-reloaded', handleFileReloaded)
-  window.addEventListener('gdown:capture-state', handleCaptureState)
+  unregisterLiveEditor = registerLiveEditor({ capture: captureRenderedTab })
 })
 
 onBeforeUnmount(() => {
   if (renderedTabId) captureEditorState(renderedTabId)
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('gdown:file-reloaded', handleFileReloaded)
-  window.removeEventListener('gdown:capture-state', handleCaptureState)
+  unregisterLiveEditor?.()
   // Source offsets are meaningless to the WYSIWYG editor that mounts next.
   if (outlineTimer) clearTimeout(outlineTimer)
   outlineTimer = null

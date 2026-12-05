@@ -211,7 +211,7 @@ import { useSidebarStore } from '../stores/sidebar'
 import { useOutlineStore } from '../stores/outline'
 import { useEditorSettingsStore } from '../stores/editorSettings'
 import { usePreferencesStore } from '../stores/preferences'
-import { flushLiveEditorState } from '../utils/flushEditorState'
+import { captureLiveDocument } from '../liveDocument'
 
 const editorModeStore = useEditorModeStore()
 const autoSaveStore = useAutoSaveStore()
@@ -250,7 +250,7 @@ async function copyPath() {
 }
 
 async function copyMarkdown() {
-  flushLiveEditorState()
+  captureLiveDocument()
   const tab = tabsStore.activeTab
   if (!tab) return
   await navigator.clipboard.writeText(serializeTabToFile(tab))

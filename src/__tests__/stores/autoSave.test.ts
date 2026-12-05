@@ -6,6 +6,7 @@ import { usePreferencesStore } from '../../stores/preferences'
 import { useTabsStore } from '../../stores/tabs'
 import { assembleFrontMatter } from '../../utils/frontmatter'
 import { MAX_OPEN_BYTES, MAX_RICH_CHARS } from '../../utils/documentLimits'
+import { fakeLiveEditor } from '../helpers/fakeLiveEditor'
 
 const mockedInvoke = vi.mocked(invoke)
 
@@ -64,14 +65,14 @@ describe('useAutoSaveStore', () => {
       tabsStore.saveEditorState(tab.id, { markdown: '# Latest' })
       tabsStore.setModified(tab.id, true)
     }
-    window.addEventListener('gdown:capture-state', capture)
+    const liveEditor = fakeLiveEditor(capture)
     // get_file_modified_time, then write_file returning the written mtime
     mockedInvoke.mockResolvedValueOnce(100).mockResolvedValueOnce(101)
 
     try {
       await expect(autoSaveStore.saveTab(tab.id)).resolves.toBe(true)
     } finally {
-      window.removeEventListener('gdown:capture-state', capture)
+      liveEditor.unregister()
     }
 
     expect(mockedInvoke).toHaveBeenCalledWith('write_file', {
@@ -154,7 +155,7 @@ describe('useAutoSaveStore', () => {
         tabsStore.setModified(secondTab.id, true)
       }
     }
-    window.addEventListener('gdown:capture-state', capture)
+    const liveEditor = fakeLiveEditor(capture)
     mockedInvoke.mockImplementation(async (command, args) => {
       if (command === 'get_file_modified_time') return 100
       if (command === 'write_file') {
@@ -180,7 +181,7 @@ describe('useAutoSaveStore', () => {
 
       await Promise.all([firstSave, secondSave])
     } finally {
-      window.removeEventListener('gdown:capture-state', capture)
+      liveEditor.unregister()
     }
 
     expect(writes).toEqual([

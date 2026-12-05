@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { usePreferencesStore } from './preferences'
 import { useTabsStore } from './tabs'
 import { assembleFrontMatter, splitDocument } from '../utils/frontmatter'
-import { flushLiveEditorState } from '../utils/flushEditorState'
+import { captureLiveDocument } from '../liveDocument'
 import { MAX_OPEN_BYTES, sourceOnlyReason } from '../utils/documentLimits'
 import type { Tab } from '../types/tab'
 
@@ -284,7 +284,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
   async function performSave(tabId: string): Promise<boolean> {
     // The save may have waited behind another file's conflict dialog. Flush
     // again at the actual write boundary so its revision and markdown agree.
-    flushLiveEditorState()
+    captureLiveDocument()
     const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
     if (!tab || !tab.filePath || tab.isUntitled) return false
     const filePath = tab.filePath
@@ -366,7 +366,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
       }
 
       // Capture after the dialog: edits made while choosing a path must be saved.
-      flushLiveEditorState()
+      captureLiveDocument()
       const currentBeforeWrite = tabsStore.tabs.find((candidate) => candidate.id === tabId)
       if (!currentBeforeWrite) return false
       const revision = currentBeforeWrite.contentRevision
@@ -407,7 +407,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
   }
 
   async function saveTab(tabId: string): Promise<boolean> {
-    flushLiveEditorState()
+    captureLiveDocument()
     const existing = inFlightSaves.get(tabId)
     if (existing) {
       queuedSaves.add(tabId)

@@ -93,6 +93,7 @@ import { htmlToMarkdown, markdownToHtml } from '../utils/markdownConverter'
 import { getDocumentDir, imageAttrsForFile } from '../utils/imagePathResolver'
 import { assembleFrontMatter, parseFrontMatter } from '../utils/frontmatter'
 import { createCoalescedSnapshotScheduler } from '../utils/coalescedSnapshot'
+import { registerLiveEditor } from '../liveDocument'
 import type { EditorState } from '../types/tab'
 
 const tabsStore = useTabsStore()
@@ -539,10 +540,6 @@ function handleFileReloaded(e: Event) {
   outlineStore.updateFromEditor(editor.value)
 }
 
-function handleCaptureState() {
-  flushSnapshot()
-}
-
 // Handle insert-image event (Cmd+Shift+I): pick a local image with the native dialog.
 async function handleInsertImage() {
   // The picker is async: another tab can become active before it resolves.
@@ -730,6 +727,8 @@ defineExpose({
   getEditor: () => editor.value,
 })
 
+let unregisterLiveEditor: (() => void) | null = null
+
 onMounted(() => {
   // Load active tab's content into editor on mount
   const tab = tabsStore.activeTab
@@ -746,7 +745,7 @@ onMounted(() => {
   window.addEventListener('gdown:insert-image', handleInsertImage)
   window.addEventListener('gdown:toggle-mode', handleToggleMode as EventListener)
   window.addEventListener('gdown:file-reloaded', handleFileReloaded)
-  window.addEventListener('gdown:capture-state', handleCaptureState)
+  unregisterLiveEditor = registerLiveEditor({ capture: flushSnapshot })
   window.addEventListener('keydown', handleKeydown)
 })
 
@@ -763,7 +762,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('gdown:insert-image', handleInsertImage)
   window.removeEventListener('gdown:toggle-mode', handleToggleMode as EventListener)
   window.removeEventListener('gdown:file-reloaded', handleFileReloaded)
-  window.removeEventListener('gdown:capture-state', handleCaptureState)
+  unregisterLiveEditor?.()
   window.removeEventListener('keydown', handleKeydown)
 })
 </script>

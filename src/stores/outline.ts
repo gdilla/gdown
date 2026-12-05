@@ -5,7 +5,7 @@ import { markdownToHtml, scanMarkdownHeadings } from '../utils/markdownConverter
 import { copyAsRichText, copyAsPlainText } from '../utils/clipboardUtils'
 import { sourceOnlyNotice, tabSourceOnlyReason } from '../utils/documentLimits'
 import { serializeTabToFile, useAutoSaveStore } from './autoSave'
-import { flushLiveEditorState } from '../utils/flushEditorState'
+import { captureLiveDocument } from '../liveDocument'
 import { parseFrontMatter } from '../utils/frontmatter'
 import { unresolveImagePaths } from '../utils/imagePathResolver'
 
@@ -209,7 +209,7 @@ export const useOutlineStore = defineStore('outline', () => {
     headingIndex: number,
     format: 'markdown' | 'richtext',
   ): Promise<boolean> {
-    flushLiveEditorState()
+    captureLiveDocument()
     const content = getSectionContent(headingIndex)
     if (!content) return false
 
@@ -225,7 +225,7 @@ export const useOutlineStore = defineStore('outline', () => {
    * Copy the whole document to the clipboard.
    */
   async function copyWholeDocument(format: 'markdown' | 'richtext'): Promise<boolean> {
-    flushLiveEditorState()
+    captureLiveDocument()
     const tab = useTabsStore().activeTab
     const markdown = tab?.editorState?.markdown
     if (!tab || !markdown) return false

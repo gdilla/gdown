@@ -6,6 +6,7 @@ import { useAutoSaveStore } from '../../stores/autoSave'
 import * as converter from '../../utils/markdownConverter'
 import * as clipboardUtils from '../../utils/clipboardUtils'
 import { MAX_RICH_CHARS } from '../../utils/documentLimits'
+import { fakeLiveEditor } from '../helpers/fakeLiveEditor'
 
 describe('useOutlineStore', () => {
   beforeEach(() => {
@@ -525,12 +526,12 @@ Some paragraph.
       outlineStore.updateFromMarkdown(before)
       const capture = () =>
         tabsStore.saveEditorState('test-tab', { markdown: '# Title\n\nLatest.' })
-      window.addEventListener('gdown:capture-state', capture)
+      const liveEditor = fakeLiveEditor(capture)
 
       try {
         await expect(outlineStore.copySection(0, 'markdown')).resolves.toBe(true)
       } finally {
-        window.removeEventListener('gdown:capture-state', capture)
+        liveEditor.unregister()
       }
 
       expect(writeTextMock).toHaveBeenCalledWith('# Title\n\nLatest.')

@@ -6,6 +6,7 @@ import { useAutoSaveStore } from '../../stores/autoSave'
 import { usePreferencesStore } from '../../stores/preferences'
 import { useRecentFilesStore } from '../../stores/recentFiles'
 import { MAX_OPEN_BYTES, MAX_RICH_CHARS } from '../../utils/documentLimits'
+import { fakeLiveEditor } from '../helpers/fakeLiveEditor'
 
 const mockedInvoke = vi.mocked(invoke)
 
@@ -219,7 +220,7 @@ describe('useTabsStore', () => {
         store.saveEditorState(tab.id, { markdown: '# Latest' })
         store.setModified(tab.id, true)
       }
-      window.addEventListener('gdown:capture-state', capture)
+      const liveEditor = fakeLiveEditor(capture)
       mockedInvoke
         .mockResolvedValueOnce(100)
         .mockResolvedValueOnce(undefined)
@@ -228,7 +229,7 @@ describe('useTabsStore', () => {
       try {
         await expect(store.closeTab(tab.id)).resolves.toBe(true)
       } finally {
-        window.removeEventListener('gdown:capture-state', capture)
+        liveEditor.unregister()
       }
 
       expect(mockedInvoke).toHaveBeenCalledWith('write_file', {
