@@ -5,6 +5,7 @@ import type { Tab, EditorState } from '../types/tab'
 import { createDefaultEditorState } from '../types/tab'
 import { splitDocument } from '../utils/frontmatter'
 import { flushLiveEditorState } from '../utils/flushEditorState'
+import { useRecentFilesStore } from './recentFiles'
 import {
   MAX_OPEN_BYTES,
   MAX_RICH_CHARS,
@@ -15,6 +16,25 @@ import {
 
 export type CloseDecision = 'save' | 'discard' | 'cancel'
 export type CloseDecisionHandler = (tab: Tab) => Promise<CloseDecision>
+
+/** Files shown in an image tab instead of an editor (mirrors the list in fs.rs). */
+const IMAGE_EXTENSIONS = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'bmp',
+  'svg',
+  'webp',
+  'ico',
+  'tiff',
+  'tif',
+])
+
+function isImageFile(filePath: string): boolean {
+  const ext = filePath.split('.').pop()?.toLowerCase() ?? ''
+  return IMAGE_EXTENSIONS.has(ext)
+}
 
 let nextUntitledNumber = 1
 
@@ -442,10 +462,21 @@ export const useTabsStore = defineStore('tabs', () => {
   }
 
   /**
-   * Open a file by path: reads its content from disk and opens it in
-   * a new tab (or switches to existing tab if already open).
+   * Open a file by path, whatever it is and wherever the request came from:
+   * an image gets an image tab, anything else is read from disk into an
+   * editor tab (or its already-open tab is activated). A file that opened is
+   * recorded as recent; one that could not be is reported and returns null.
+   * Session restore passes `recordRecent: false`: reopening last session's
+   * tabs is not the user opening them, and must not reorder the recent list.
    */
-  async function openFile(filePath: string): Promise<Tab | null> {
+  async function openFile(filePath: string, recordRecent = true): Promise<Tab | null> {
+    const tab = isImageFile(filePath) ? openImageFile(filePath) : await openDocument(filePath)
+    if (tab && recordRecent) useRecentFilesStore().addRecentFile(filePath)
+    return tab
+  }
+
+  /** Read a text file from disk into a new tab (or switch to its open tab). */
+  async function openDocument(filePath: string): Promise<Tab | null> {
     // Check for existing tab first
     const existing = tabs.value.find((t) => t.filePath === filePath)
     if (existing) {

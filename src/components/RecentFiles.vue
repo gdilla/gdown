@@ -19,9 +19,7 @@ async function openRecentFile(entry: RecentEntry): Promise<void> {
   const tab = await tabsStore.openFile(entry.path)
   if (!tab) {
     openError.value = `Could not open ${entry.name}. The file may have moved or been deleted.`
-    return
   }
-  recentStore.addRecentFile(entry.path)
 }
 
 /** Open a recent folder in the sidebar */

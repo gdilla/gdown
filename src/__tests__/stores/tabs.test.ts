@@ -4,6 +4,7 @@ import { useTabsStore, type CloseDecision } from '../../stores/tabs'
 import { invoke } from '@tauri-apps/api/core'
 import { useAutoSaveStore } from '../../stores/autoSave'
 import { usePreferencesStore } from '../../stores/preferences'
+import { useRecentFilesStore } from '../../stores/recentFiles'
 import { MAX_OPEN_BYTES, MAX_RICH_CHARS } from '../../utils/documentLimits'
 
 const mockedInvoke = vi.mocked(invoke)
@@ -607,6 +608,54 @@ title: Recent
 
       expect(tab?.sourceOnly).toBeNull()
       expect(useAutoSaveStore().saveNotification).toBeNull()
+    })
+
+    it('opens an image as an image tab, without reading it as text', async () => {
+      const store = useTabsStore()
+
+      const tab = await store.openFile('/tmp/Photo.PNG')
+
+      expect(tab?.isImage).toBe(true)
+      expect(tab?.title).toBe('Photo.PNG')
+      expect(store.activeTabId).toBe(tab?.id)
+      expect(mockedInvoke).not.toHaveBeenCalled()
+    })
+
+    it('activates the existing tab when an image is opened again', async () => {
+      const store = useTabsStore()
+      const first = await store.openFile('/tmp/photo.png')
+      store.createTab()
+
+      const second = await store.openFile('/tmp/photo.png')
+
+      expect(second?.id).toBe(first?.id)
+      expect(store.tabs).toHaveLength(2)
+      expect(store.activeTabId).toBe(first?.id)
+    })
+
+    it('records every file it opens as recent, documents and images alike', async () => {
+      const store = useTabsStore()
+      mockedInvoke.mockResolvedValueOnce('# Hello')
+
+      await store.openFile('/tmp/recorded.md')
+      await store.openFile('/tmp/recorded.png')
+
+      expect(
+        useRecentFilesStore()
+          .recentFiles.slice(0, 2)
+          .map((entry) => entry.path),
+      ).toEqual(['/tmp/recorded.png', '/tmp/recorded.md'])
+    })
+
+    it('does not record a file that failed to open as recent', async () => {
+      const store = useTabsStore()
+      mockedInvoke.mockRejectedValueOnce(new Error('missing'))
+
+      await expect(store.openFile('/tmp/never-opened.md')).resolves.toBeNull()
+
+      expect(useRecentFilesStore().recentFiles.map((entry) => entry.path)).not.toContain(
+        '/tmp/never-opened.md',
+      )
     })
   })
 
