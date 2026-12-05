@@ -111,6 +111,25 @@ title: From disk
     })
   })
 
+  it('restores a clean image tab as an image tab', async () => {
+    const tabsStore = useTabsStore()
+    await tabsStore.openFile('/tmp/photo.png')
+    const saved = JSON.stringify(useSessionStore().captureSessionState())
+
+    setActivePinia(createPinia())
+    mockedInvoke.mockReset()
+    mockedInvoke.mockResolvedValueOnce(saved)
+
+    await expect(useSessionStore().restoreSession()).resolves.toBe(true)
+
+    const restored = useTabsStore()
+    expect(restored.tabs).toHaveLength(1)
+    expect(restored.tabs[0]?.filePath).toBe('/tmp/photo.png')
+    expect(restored.tabs[0]?.isImage).toBe(true)
+    expect(restored.activeTabId).toBe(restored.tabs[0]?.id)
+    expect(mockedInvoke).not.toHaveBeenCalledWith('read_file', expect.anything())
+  })
+
   it('leaves out a file that is too large to reopen, says so, and restores the rest', async () => {
     const session = useSessionStore()
     const state = sessionState({})
