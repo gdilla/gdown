@@ -354,9 +354,10 @@ const markers = {
   colon: '\uE004',
   at: '\uE005',
   empty: '\uE006',
+  blank: '\uE007',
   any: /[\uE000-\uE005]/,
 }
-const MARKER_NAMES = ['dollar', 'open', 'close', 'bang', 'colon', 'at', 'empty'] as const
+const MARKER_NAMES = ['dollar', 'open', 'close', 'bang', 'colon', 'at', 'empty', 'blank'] as const
 
 function chooseMarkers(html: string): void {
   // Front matter travels percent-encoded in an attribute; check its text too.
@@ -373,8 +374,8 @@ function chooseMarkers(html: string): void {
     const chars = Array.from({ length: count }, (_, i) => String.fromCharCode(base + i))
     if (chars.every((char) => !input.includes(char))) {
       MARKER_NAMES.forEach((name, i) => (markers[name] = chars[i]!))
-      // every marker except `empty` stands for a literal character
-      markers.any = new RegExp(`[${chars.slice(0, count - 1).join('')}]`)
+      // every marker except `empty` and `blank` stands for a literal character
+      markers.any = new RegExp(`[${chars.slice(0, count - 2).join('')}]`)
       return
     }
   }
@@ -880,6 +881,17 @@ function prepareForTurndown(html: string): DocumentFragment {
         element.append(markers.empty)
       }
     }
+    // Turndown writes a link or inline-HTML mark whose text is only whitespace
+    // as `[](url)` or as nothing, with the whitespace outside it. Markers at
+    // both ends keep the text inside (`[ ](url)`, `<u> </u>`).
+    if (
+      KEPT_WHEN_BLANK.test(element.nodeName) &&
+      /^\s+$/.test(element.textContent ?? '') &&
+      !element.querySelector('img, br')
+    ) {
+      element.prepend(markers.blank)
+      element.append(markers.blank)
+    }
     for (let child = element.firstElementChild; child; child = child.nextElementSibling) {
       pending.push(child)
     }
@@ -888,6 +900,7 @@ function prepareForTurndown(html: string): DocumentFragment {
 }
 
 const MARKED_WHEN_EMPTY = /^(LI|BLOCKQUOTE|P|H[1-6]|CODE)$/
+const KEPT_WHEN_BLANK = /^(A|U|MARK|SUB|SUP)$/
 
 /** Image URLs are written back as markdown paths, relative to `documentDir` when given. */
 export function htmlToMarkdown(editorHtml: string, documentDir: string | null = null): string {
@@ -897,7 +910,7 @@ export function htmlToMarkdown(editorHtml: string, documentDir: string | null = 
   const converted = turndown
     .turndown(prepareForTurndown(html))
     .replace(new RegExp(` ?${markers.empty}`, 'g'), '')
-  const markdown = resolveLiterals(converted)
+  const markdown = resolveLiterals(replaceAll(converted, markers.blank, ''))
   // Files end with a newline, like the markdown they were loaded from.
   return markdown ? `${markdown}\n` : ''
 }
