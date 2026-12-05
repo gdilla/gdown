@@ -13,6 +13,7 @@ import { useOutlineStore } from '../../stores/outline'
 import { invoke } from '@tauri-apps/api/core'
 import * as converter from '../../utils/markdownConverter'
 import { MAX_RICH_CHARS } from '../../utils/documentLimits'
+import { captureLiveDocument } from '../../liveDocument'
 
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
@@ -94,7 +95,7 @@ describe('App with source-only tabs', () => {
     expect(useEditorModeStore().mode).toBe('source')
     expect(wrapper.find('.cm-content').text()).toContain('with_underscores_')
 
-    window.dispatchEvent(new Event('gdown:capture-state'))
+    captureLiveDocument()
     expect(csv.editorState.markdown).toBe(CSV)
     expect(toHtml).not.toHaveBeenCalled()
     expect(toMarkdown).not.toHaveBeenCalled()
@@ -178,7 +179,7 @@ describe('App with source-only tabs', () => {
     expect(csv.editorState.markdown).toBe(CSV)
   })
 
-  // Present on main for any two tabs in source mode: a `gdown:capture-state`
+  // Present on main for any two tabs in source mode: a live-document capture
   // that arrives after this editor has moved on to the new tab, but before it
   // has loaded it, saved the old document into the new tab. Two CSV tabs are
   // always in the source editor, so it is reachable in the default mode now.
@@ -197,7 +198,7 @@ describe('App with source-only tabs', () => {
       await new Promise((resolve) => setTimeout(resolve, pause))
       tabs.setActiveTab(first.id)
       // A capture in the window between the switch and the new tab being loaded.
-      window.dispatchEvent(new Event('gdown:capture-state'))
+      captureLiveDocument()
       await flushPromises()
 
       expect(first.editorState.markdown).toBe('first,1\n')
@@ -254,7 +255,7 @@ describe('App with source-only tabs', () => {
     expect(tab.editorState.frontmatter).toBeNull()
     expect(useAutoSaveStore().serializeTabToFile(tab)).toBe(yaml + 'c: 3\n')
 
-    window.dispatchEvent(new Event('gdown:capture-state'))
+    captureLiveDocument()
     expect(useAutoSaveStore().serializeTabToFile(tab)).toBe(yaml + 'c: 3\n')
   })
 
@@ -426,7 +427,7 @@ describe('App with source-only tabs', () => {
     expect(csv.editorState.markdown).toBe(crlf + '3,cy\r\n')
     expect(useAutoSaveStore().serializeTabToFile(csv)).toBe(crlf + '3,cy\r\n')
 
-    window.dispatchEvent(new Event('gdown:capture-state'))
+    captureLiveDocument()
     expect(csv.editorState.markdown).toBe(crlf + '3,cy\r\n')
 
     // An LF file in the same editor stays LF, and coming back keeps CRLF.

@@ -163,7 +163,7 @@
             ? 'Switch to Source Mode (⌘/)'
             : 'Switch to WYSIWYG Mode (⌘/)'
         "
-        @click="handleModeToggle()"
+        @click="toggleEditorMode()"
       >
         <!-- Source code icon -->
         <svg
@@ -211,7 +211,7 @@ import { useSidebarStore } from '../stores/sidebar'
 import { useOutlineStore } from '../stores/outline'
 import { useEditorSettingsStore } from '../stores/editorSettings'
 import { usePreferencesStore } from '../stores/preferences'
-import { flushLiveEditorState } from '../utils/flushEditorState'
+import { captureLiveDocument, toggleEditorMode } from '../liveDocument'
 
 const editorModeStore = useEditorModeStore()
 const autoSaveStore = useAutoSaveStore()
@@ -250,7 +250,7 @@ async function copyPath() {
 }
 
 async function copyMarkdown() {
-  flushLiveEditorState()
+  captureLiveDocument()
   const tab = tabsStore.activeTab
   if (!tab) return
   await navigator.clipboard.writeText(serializeTabToFile(tab))
@@ -259,21 +259,6 @@ async function copyMarkdown() {
   mdCopyTimer = setTimeout(() => {
     mdCopied.value = false
   }, 1500)
-}
-
-/**
- * Toggle editor mode with proper content capture.
- * WYSIWYG→source is handled via gdown:toggle-mode event so Editor.vue's
- * handleToggleMode runs (which serializes TipTap content before switching).
- * Source→WYSIWYG just sets mode directly — source/SourceEditor.vue's
- * updateListener already keeps tab state current.
- */
-function handleModeToggle() {
-  if (editorModeStore.isWysiwyg) {
-    window.dispatchEvent(new CustomEvent('gdown:toggle-mode'))
-  } else {
-    editorModeStore.setMode('wysiwyg')
-  }
 }
 
 // Close word count popover when clicking outside

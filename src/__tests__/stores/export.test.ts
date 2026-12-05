@@ -7,6 +7,7 @@ import { useExportStore, parsePandocArgs } from '../../stores/export'
 import { useTabsStore } from '../../stores/tabs'
 import { serializeTabToFile } from '../../stores/autoSave'
 import type { ExportConfig } from '../../types/export'
+import { fakeLiveEditor } from '../helpers/fakeLiveEditor'
 
 vi.mock('../../services/export', () => ({
   getExportConfig: vi.fn(),
@@ -127,11 +128,11 @@ describe('useExportStore configuration', () => {
     store.customOutputPath = '/tmp/notes.html'
 
     const capture = () => tabs.saveEditorState(tab.id, { markdown: '# Latest' })
-    window.addEventListener('gdown:capture-state', capture)
+    const liveEditor = fakeLiveEditor(capture)
     try {
       await expect(store.performExport()).resolves.toBe(true)
     } finally {
-      window.removeEventListener('gdown:capture-state', capture)
+      liveEditor.unregister()
     }
 
     expect(mockedGetExportConfig).toHaveBeenCalledWith('html')

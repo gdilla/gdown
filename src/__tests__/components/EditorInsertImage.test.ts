@@ -6,6 +6,7 @@ import type { Editor as TiptapEditor } from '@tiptap/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import Editor from '../../components/Editor.vue'
 import { useTabsStore } from '../../stores/tabs'
+import { captureLiveDocument } from '../../liveDocument'
 
 const mockedOpen = vi.mocked(open)
 const asset = (path: string) => `asset://localhost/${encodeURIComponent(path)}`
@@ -57,7 +58,7 @@ describe('Editor insert image', () => {
     await flushPromises()
     const editor = (wrapper!.vm as unknown as { getEditor(): TiptapEditor }).getEditor()
     const img = editor.view.dom.querySelector('img')
-    window.dispatchEvent(new Event('gdown:capture-state'))
+    captureLiveDocument()
     const tab = useTabsStore().tabs.find((candidate) => candidate.id === tabId)
     return { displaySrc: img?.getAttribute('src') ?? null, markdown: tab?.editorState.markdown }
   }
@@ -195,7 +196,7 @@ describe('Editor insert image', () => {
     expect(tabsStore.activeTabId).toBe(second.id)
     pick('/docs/notes/photo.png')
     await flushPromises()
-    window.dispatchEvent(new Event('gdown:capture-state'))
+    captureLiveDocument()
 
     const markdownOf = (id: string) => tabsStore.tabs.find((tab) => tab.id === id)?.editorState
     expect(markdownOf(second.id)?.markdown).not.toContain('![')

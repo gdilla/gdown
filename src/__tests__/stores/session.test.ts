@@ -7,6 +7,7 @@ import { useAutoSaveStore } from '../../stores/autoSave'
 import { usePreferencesStore } from '../../stores/preferences'
 import { MAX_OPEN_BYTES } from '../../utils/documentLimits'
 import { useRecentFilesStore } from '../../stores/recentFiles'
+import { fakeLiveEditor } from '../helpers/fakeLiveEditor'
 
 const mockedInvoke = vi.mocked(invoke)
 
@@ -220,13 +221,13 @@ title: From disk
       tabsStore.saveEditorState(tab.id, { markdown: '# Latest' })
       tabsStore.setModified(tab.id, true)
     }
-    window.addEventListener('gdown:capture-state', capture)
+    const liveEditor = fakeLiveEditor(capture)
     mockedInvoke.mockResolvedValue(undefined)
 
     try {
       await session.saveSession()
     } finally {
-      window.removeEventListener('gdown:capture-state', capture)
+      liveEditor.unregister()
     }
 
     const saveCall = mockedInvoke.mock.calls.find(([command]) => command === 'save_session_state')
@@ -245,7 +246,7 @@ title: From disk
     // capture must happen before discard, then teardown must keep the cleared
     // recovery state instead of recapturing the discarded text.
     const capture = () => tabsStore.saveEditorState(tab.id, { markdown: '# Source draft' })
-    window.addEventListener('gdown:capture-state', capture)
+    const liveEditor = fakeLiveEditor(capture)
 
     // App captures the live editor before asking for discard decisions.
     expect(session.captureSessionState().tabs[0]?.markdown).toBe('# Live draft')
@@ -256,7 +257,7 @@ title: From disk
       mockedInvoke.mockResolvedValueOnce(undefined)
       await session.teardown(false)
     } finally {
-      window.removeEventListener('gdown:capture-state', capture)
+      liveEditor.unregister()
     }
     const saveCall = mockedInvoke.mock.calls.find(([command]) => command === 'save_session_state')
     const savedState = JSON.parse((saveCall?.[1] as { state: string }).state) as SessionState

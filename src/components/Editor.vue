@@ -91,8 +91,9 @@ import { useEditorSettingsStore } from '../stores/editorSettings'
 import { useTabsStore } from '../stores/tabs'
 import { htmlToMarkdown, markdownToHtml } from '../utils/markdownConverter'
 import { getDocumentDir, imageAttrsForFile } from '../utils/imagePathResolver'
-import { assembleFrontMatter, parseFrontMatter } from '../utils/frontmatter'
+import { assembleFrontMatter } from '../utils/frontmatter'
 import { createCoalescedSnapshotScheduler } from '../utils/coalescedSnapshot'
+import { registerLiveEditor, saveDocumentText, toggleEditorMode } from '../liveDocument'
 import type { EditorState } from '../types/tab'
 
 const tabsStore = useTabsStore()
@@ -113,8 +114,6 @@ let modeIndicatorTimer: ReturnType<typeof setTimeout> | null = null
 let isRestoringContent = false
 // Flag to prevent feedback loops during mode switching
 let isSwitchingMode = false
-// The parent unmounts this component after a WYSIWYG → Source handoff.
-let unmountForModeSwitch = false
 // The tab represented by this mounted editor; activeTabId may already have moved during unmount.
 let renderedTabId: string | null = null
 
@@ -299,7 +298,6 @@ watch(
 function handleToggleMode(): void {
   if (!editorModeStore.isWysiwyg) return
   isSwitchingMode = true
-  unmountForModeSwitch = true
 
   try {
     // Show mode indicator briefly
@@ -309,14 +307,7 @@ function handleToggleMode(): void {
       showModeIndicator.value = false
     }, 800)
 
-    // Flush the coalesced rich snapshot before the parent mounts SourceEditor.
-    flushSnapshot()
-    const tabId = renderedTabId
-    if (tabId) {
-      // Source mode owns raw markdown; discard the old TipTap JSON snapshot.
-      tabsStore.saveEditorState(tabId, { doc: null })
-    }
-    editorModeStore.setMode('source')
+    toggleEditorMode()
   } finally {
     isSwitchingMode = false
   }
@@ -335,12 +326,8 @@ function captureState(tabId: string): void {
   const { from, to } = editor.value.state.selection
   const filePath = tabsStore.tabs.find((tab) => tab.id === tabId)?.filePath ?? null
   const serialized = htmlToMarkdown(editor.value.getHTML(), getDocumentDir(filePath))
-  const { rawYaml, attributes, body, hasFrontMatter } = parseFrontMatter(serialized)
-  tabsStore.saveEditorState(tabId, {
+  saveDocumentText(tabId, serialized, {
     doc: editor.value.getJSON(),
-    markdown: body,
-    frontmatter: hasFrontMatter ? rawYaml : null,
-    frontmatterAttributes: hasFrontMatter ? attributes : {},
     scrollTop: editorContainer.value?.scrollTop ?? 0,
     selection: { from, to },
   })
@@ -518,16 +505,18 @@ watch(
   },
 )
 
-// Handle external file reload — push new content into live TipTap editor
-function handleFileReloaded(e: Event) {
-  const { tabId, markdown } = (e as CustomEvent<{ tabId: string; markdown: string }>).detail
+// Handle external file reload — push the tab's new content into live TipTap editor
+function loadReloadedTab(tabId: string): void {
   if (tabId !== renderedTabId || !editor.value) return
   cancelSnapshot()
   const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
   // The reloaded file has outgrown the rich editor: SourceEditor takes over on
   // the next render, and this editor must not convert the document meanwhile.
   if (tab?.sourceOnly) return
-  const fullMarkdown = assembleFrontMatter(tab?.editorState.frontmatter ?? null, markdown)
+  const fullMarkdown = assembleFrontMatter(
+    tab?.editorState.frontmatter ?? null,
+    tab?.editorState.markdown ?? '',
+  )
   const html = markdownToHtml(fullMarkdown, getDocumentDir(tab?.filePath))
   isRestoringContent = true
   try {
@@ -537,10 +526,6 @@ function handleFileReloaded(e: Event) {
     isRestoringContent = false
   }
   outlineStore.updateFromEditor(editor.value)
-}
-
-function handleCaptureState() {
-  flushSnapshot()
 }
 
 // Handle insert-image event (Cmd+Shift+I): pick a local image with the native dialog.
@@ -730,6 +715,8 @@ defineExpose({
   getEditor: () => editor.value,
 })
 
+let unregisterLiveEditor: (() => void) | null = null
+
 onMounted(() => {
   // Load active tab's content into editor on mount
   const tab = tabsStore.activeTab
@@ -744,26 +731,19 @@ onMounted(() => {
   }
 
   window.addEventListener('gdown:insert-image', handleInsertImage)
-  window.addEventListener('gdown:toggle-mode', handleToggleMode as EventListener)
-  window.addEventListener('gdown:file-reloaded', handleFileReloaded)
-  window.addEventListener('gdown:capture-state', handleCaptureState)
+  unregisterLiveEditor = registerLiveEditor({ capture: flushSnapshot, load: loadReloadedTab })
   window.addEventListener('keydown', handleKeydown)
 })
 
 onBeforeUnmount(() => {
-  // Save current tab state unless this is the intentional WYSIWYG → Source
-  // handoff, which already wrote body markdown and cleared the TipTap snapshot.
-  if (unmountForModeSwitch) {
-    cancelSnapshot()
-  } else if (renderedTabId) {
-    flushSnapshot()
-  }
+  // Save current tab state. After a WYSIWYG → Source handoff nothing is
+  // pending, so this records selection and scroll only and the cleared TipTap
+  // snapshot stays cleared.
+  if (renderedTabId) flushSnapshot()
 
   if (modeIndicatorTimer) clearTimeout(modeIndicatorTimer)
   window.removeEventListener('gdown:insert-image', handleInsertImage)
-  window.removeEventListener('gdown:toggle-mode', handleToggleMode as EventListener)
-  window.removeEventListener('gdown:file-reloaded', handleFileReloaded)
-  window.removeEventListener('gdown:capture-state', handleCaptureState)
+  unregisterLiveEditor?.()
   window.removeEventListener('keydown', handleKeydown)
 })
 </script>

@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import type { Tab, EditorState } from '../types/tab'
 import { createDefaultEditorState } from '../types/tab'
 import { splitDocument } from '../utils/frontmatter'
-import { flushLiveEditorState } from '../utils/flushEditorState'
+import { captureLiveDocument } from '../liveDocument'
 import { useRecentFilesStore } from './recentFiles'
 import {
   MAX_OPEN_BYTES,
@@ -147,7 +147,7 @@ export const useTabsStore = defineStore('tabs', () => {
     const autoSaveStore = useAutoSaveStore()
     // Native Save As and regular writes can both be waiting on IPC or a
     // dialog. Never remove a tab while either operation can still mutate it.
-    flushLiveEditorState()
+    captureLiveDocument()
     await autoSaveStore.waitForTabSave(tabId)
 
     const tab = tabs.value.find((candidate) => candidate.id === tabId)
@@ -210,7 +210,6 @@ export const useTabsStore = defineStore('tabs', () => {
     if (clearDiscardedUntitled && tab.isUntitled) {
       saveEditorState(tabId, {
         markdown: '',
-        doc: null,
         frontmatter: null,
         frontmatterAttributes: {},
       })
@@ -230,10 +229,17 @@ export const useTabsStore = defineStore('tabs', () => {
   /**
    * Save editor state for a specific tab.
    * Called before switching away from a tab to preserve cursor/scroll/content.
+   * The TipTap JSON `doc` is only valid beside the markdown it was captured
+   * with, so writing `markdown` without a `doc` drops the stored one: the rich
+   * editor would otherwise restore the stale JSON over the new markdown.
    */
-  function saveEditorState(tabId: string, state: Partial<EditorState>): void {
+  function saveEditorState(tabId: string, update: Partial<EditorState>): void {
     const tab = tabs.value.find((t) => t.id === tabId)
     if (tab) {
+      const state =
+        update.markdown !== undefined && update.doc === undefined
+          ? { ...update, doc: null }
+          : update
       const contentChanged =
         (state.markdown !== undefined && state.markdown !== tab.editorState.markdown) ||
         (state.frontmatter !== undefined && state.frontmatter !== tab.editorState.frontmatter) ||

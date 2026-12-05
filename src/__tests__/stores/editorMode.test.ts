@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useEditorModeStore } from '../../stores/editorMode'
 import { useTabsStore } from '../../stores/tabs'
 import { useAutoSaveStore } from '../../stores/autoSave'
+import { toggleEditorMode } from '../../liveDocument'
 
 describe('useEditorModeStore', () => {
   beforeEach(() => {
@@ -15,19 +16,19 @@ describe('useEditorModeStore', () => {
     expect(store.mode).toBe('wysiwyg')
   })
 
-  it('toggleMode switches from wysiwyg to source', () => {
+  it('toggleEditorMode switches from wysiwyg to source', () => {
     const store = useEditorModeStore()
 
-    store.toggleMode()
+    toggleEditorMode()
 
     expect(store.mode).toBe('source')
   })
 
-  it('toggleMode switches from source back to wysiwyg', () => {
+  it('toggleEditorMode switches from source back to wysiwyg', () => {
     const store = useEditorModeStore()
 
-    store.toggleMode()
-    store.toggleMode()
+    toggleEditorMode()
+    toggleEditorMode()
 
     expect(store.mode).toBe('wysiwyg')
   })
@@ -83,7 +84,7 @@ describe('useEditorModeStore', () => {
       store.setMode('source')
 
       store.setMode('wysiwyg')
-      store.toggleMode()
+      toggleEditorMode()
 
       expect(store.mode).toBe('source')
       await vi.waitFor(() =>
@@ -144,7 +145,7 @@ describe('useEditorModeStore', () => {
     // settle it before the source editor mounts with the markdown parser on.
     it.each<[string, (store: ReturnType<typeof useEditorModeStore>) => void]>([
       ['setMode', (store) => store.setMode('source')],
-      ['toggleMode', (store) => store.toggleMode()],
+      ['toggleEditorMode', () => toggleEditorMode()],
     ])('re-decides a rich tab that outgrew the limit on %s to source', (_, toSource) => {
       const tabs = useTabsStore()
       const note = tabs.createTab('/tmp/note.md', '# Small')

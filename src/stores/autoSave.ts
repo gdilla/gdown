@@ -3,8 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { usePreferencesStore } from './preferences'
 import { useTabsStore } from './tabs'
-import { assembleFrontMatter, splitDocument } from '../utils/frontmatter'
-import { flushLiveEditorState } from '../utils/flushEditorState'
+import { assembleFrontMatter } from '../utils/frontmatter'
+import { captureLiveDocument, loadDocument } from '../liveDocument'
 import { MAX_OPEN_BYTES, sourceOnlyReason } from '../utils/documentLimits'
 import type { Tab } from '../types/tab'
 
@@ -158,18 +158,13 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
     recoveryTabsNeedingConflict.add(tabId)
   }
 
-  function parseDiskContent(tabId: string, content: string) {
-    const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
-    return splitDocument(content, Boolean(tab?.sourceOnly))
-  }
-
   function applyDiskContent(tabId: string, content: string): void {
     const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
     if (!tab) return
     // Decide first, as opening does: the file may have grown past (or shrunk
     // back under) the rich editor's limit, and a source-only tab is stored whole.
     tab.sourceOnly = sourceOnlyReason(tab.filePath, content.length)
-    tabsStore.saveEditorState(tabId, { ...parseDiskContent(tabId, content), doc: null })
+    loadDocument(tabId, content)
     tabsStore.setModified(tabId, false)
     // What was read is within the open limit: a later save over it is a new crossing.
     if (tab.filePath) writtenOverOpenLimit.delete(tab.filePath)
@@ -234,14 +229,6 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
         `↻ Reloaded ${tabsStore.tabs.find((tab) => tab.id === conflict.tabId)?.title ?? 'file'} from disk`,
         'warning',
       )
-      window.dispatchEvent(
-        new CustomEvent('gdown:file-reloaded', {
-          detail: {
-            tabId: conflict.tabId,
-            markdown: parseDiskContent(conflict.tabId, conflict.diskContent).markdown,
-          },
-        }),
-      )
       return
     }
 
@@ -284,7 +271,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
   async function performSave(tabId: string): Promise<boolean> {
     // The save may have waited behind another file's conflict dialog. Flush
     // again at the actual write boundary so its revision and markdown agree.
-    flushLiveEditorState()
+    captureLiveDocument()
     const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
     if (!tab || !tab.filePath || tab.isUntitled) return false
     const filePath = tab.filePath
@@ -317,11 +304,6 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
         recoveryTabsNeedingConflict.delete(tabId)
         lastSavedAt.value = new Date()
         setActiveStatus('saved', tabId)
-        window.dispatchEvent(
-          new CustomEvent('gdown:auto-saved', {
-            detail: { tabId, filePath, timestamp: lastSavedAt.value.getTime() },
-          }),
-        )
         return true
       }
 
@@ -335,11 +317,6 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
       setActiveStatus('error', tabId)
       console.error(`Save failed for '${filePath}':`, message)
       showNotification(`Save failed: ${message}`, 'error')
-      window.dispatchEvent(
-        new CustomEvent('gdown:auto-save-error', {
-          detail: { tabId, filePath, error: message },
-        }),
-      )
       return false
     }
   }
@@ -366,7 +343,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
       }
 
       // Capture after the dialog: edits made while choosing a path must be saved.
-      flushLiveEditorState()
+      captureLiveDocument()
       const currentBeforeWrite = tabsStore.tabs.find((candidate) => candidate.id === tabId)
       if (!currentBeforeWrite) return false
       const revision = currentBeforeWrite.contentRevision
@@ -407,7 +384,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
   }
 
   async function saveTab(tabId: string): Promise<boolean> {
-    flushLiveEditorState()
+    captureLiveDocument()
     const existing = inFlightSaves.get(tabId)
     if (existing) {
       queuedSaves.add(tabId)
@@ -578,12 +555,6 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
         } else {
           applyDiskContent(currentTab.id, diskContent)
           knownModifiedTimes.value[filePath] = currentModTime
-          const markdown = parseDiskContent(currentTab.id, diskContent).markdown
-          window.dispatchEvent(
-            new CustomEvent('gdown:file-reloaded', {
-              detail: { tabId: currentTab.id, markdown },
-            }),
-          )
           showNotification(`↻ ${tab.title} updated`, 'warning')
         }
       } catch {

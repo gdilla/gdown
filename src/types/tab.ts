@@ -2,7 +2,7 @@ import type { JSONContent } from '@tiptap/core'
 import type { SourceOnlyReason } from '../utils/documentLimits'
 
 export interface EditorState {
-  /** TipTap JSON document content */
+  /** TipTap JSON of `markdown`, or null; dropped whenever markdown is written without it */
   doc: JSONContent | null
   /** Raw markdown content (body only, without front-matter) */
   markdown: string

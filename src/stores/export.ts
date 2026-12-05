@@ -5,7 +5,7 @@ import { useTabsStore } from './tabs'
 import { useExportSettingsStore } from './exportSettings'
 import { getExportConfig } from '../services/export'
 import { assembleFrontMatter } from '../utils/frontmatter'
-import { flushLiveEditorState } from '../utils/flushEditorState'
+import { captureLiveDocument } from '../liveDocument'
 import type { ExportConfig, ExportFormat } from '../types/export'
 
 /** Supported export format info returned from the backend */
@@ -345,7 +345,7 @@ export const useExportStore = defineStore('export', () => {
   }
 
   async function runExport(): Promise<boolean> {
-    flushLiveEditorState()
+    captureLiveDocument()
     const tabsStore = useTabsStore()
     const activeTab = tabsStore.activeTab
 

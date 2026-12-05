@@ -6,6 +6,7 @@ import Editor from '../../components/Editor.vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useTabsStore } from '../../stores/tabs'
 import { useEditorModeStore } from '../../stores/editorMode'
+import { toggleEditorMode } from '../../liveDocument'
 
 const mockedInvoke = vi.mocked(invoke)
 
@@ -130,7 +131,7 @@ describe('Editor rich snapshot boundaries', () => {
 
     const richEditor = (wrapper.vm as unknown as { getEditor: () => any }).getEditor()
     richEditor.commands.setContent('<p>Mode latest</p>')
-    window.dispatchEvent(new Event('gdown:toggle-mode'))
+    toggleEditorMode()
 
     expect(modeStore.isWysiwyg).toBe(false)
     expect(tab.editorState.markdown).toBe('Mode latest\n')

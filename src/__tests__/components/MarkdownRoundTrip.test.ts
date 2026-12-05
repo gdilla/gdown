@@ -11,6 +11,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import claudeMd from '../../../CLAUDE.md?raw'
 import readmeMd from '../../../README.md?raw'
+import { captureLiveDocument } from '../../liveDocument'
 
 const fixtures = import.meta.glob<string>('../fixtures/roundtrip/*.md', {
   query: '?raw',
@@ -245,7 +246,7 @@ describe('WYSIWYG markdown round-trip', () => {
       // The picker and the asset copy are async.
       vi.useRealTimers()
       await new Promise((resolve) => setTimeout(resolve, 20))
-      window.dispatchEvent(new Event('gdown:capture-state'))
+      captureLiveDocument()
       const saved = serializeTabToFile(tab)
       wrapper?.unmount()
       wrapper = undefined
