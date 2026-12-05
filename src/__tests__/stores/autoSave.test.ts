@@ -6,6 +6,7 @@ import { usePreferencesStore } from '../../stores/preferences'
 import { useTabsStore } from '../../stores/tabs'
 import { assembleFrontMatter } from '../../utils/frontmatter'
 import { MAX_OPEN_BYTES, MAX_RICH_CHARS } from '../../utils/documentLimits'
+import { installFakeBackend } from '../helpers/fakeBackend'
 import { fakeLiveEditor } from '../helpers/fakeLiveEditor'
 
 const mockedInvoke = vi.mocked(invoke)
@@ -25,9 +26,14 @@ function disableAutoSave() {
 }
 
 describe('useAutoSaveStore', () => {
+  let backend: ReturnType<typeof installFakeBackend>
+  const writeCount = () => backend.calls('write_file').length
+
   beforeEach(() => {
     setActivePinia(createPinia())
-    mockedInvoke.mockReset()
+    backend = installFakeBackend({
+      files: { '/tmp/note.md': '# External', '/tmp/first.md': '', '/tmp/second.md': '' },
+    })
   })
 
   it('writes one complete file from body and frontmatter state', async () => {
@@ -41,8 +47,6 @@ describe('useAutoSaveStore', () => {
       frontmatterAttributes: { title: 'Note' },
     })
     tabsStore.setModified(tab.id, true)
-    // get_file_modified_time, then write_file returning the written mtime
-    mockedInvoke.mockResolvedValueOnce(100).mockResolvedValueOnce(101)
 
     await expect(autoSaveStore.saveTab(tab.id)).resolves.toBe(true)
 
@@ -66,8 +70,6 @@ describe('useAutoSaveStore', () => {
       tabsStore.setModified(tab.id, true)
     }
     const liveEditor = fakeLiveEditor(capture)
-    // get_file_modified_time, then write_file returning the written mtime
-    mockedInvoke.mockResolvedValueOnce(100).mockResolvedValueOnce(101)
 
     try {
       await expect(autoSaveStore.saveTab(tab.id)).resolves.toBe(true)
@@ -88,8 +90,7 @@ describe('useAutoSaveStore', () => {
 
     const tab = tabsStore.createTab('/tmp/note.md', '# Before')
     tabsStore.setModified(tab.id, true)
-    const write = deferred<number>()
-    mockedInvoke.mockResolvedValueOnce(100).mockReturnValueOnce(write.promise)
+    const finishWrite = backend.hold('write_file')
 
     const saving = autoSaveStore.saveTab(tab.id)
     await vi.waitFor(() => {
@@ -98,7 +99,7 @@ describe('useAutoSaveStore', () => {
 
     tabsStore.saveEditorState(tab.id, { markdown: '# After' })
     tabsStore.setModified(tab.id, true)
-    write.resolve(101)
+    finishWrite()
 
     await expect(saving).resolves.toBe(false)
     expect(tabsStore.tabs[0]?.editorState.markdown).toBe('# After')
@@ -114,26 +115,16 @@ describe('useAutoSaveStore', () => {
     const secondTab = tabsStore.createTab('/tmp/second.md', '# Second')
     tabsStore.setModified(firstTab.id, true)
     tabsStore.setModified(secondTab.id, true)
-    const firstWrite = deferred<number>()
-    let writeCount = 0
-    mockedInvoke.mockImplementation(async (command) => {
-      if (command === 'get_file_modified_time') return 100
-      if (command === 'write_file') {
-        writeCount += 1
-        if (writeCount === 1) return firstWrite.promise
-        return 100
-      }
-      return undefined
-    })
+    const finishFirstWrite = backend.hold('write_file')
 
     const firstSave = autoSaveStore.saveTab(firstTab.id)
     const secondSave = autoSaveStore.saveTab(secondTab.id)
-    await vi.waitFor(() => expect(writeCount).toBe(1))
-    expect(writeCount).toBe(1)
+    await vi.waitFor(() => expect(writeCount()).toBe(1))
+    expect(writeCount()).toBe(1)
 
-    firstWrite.resolve(100)
+    finishFirstWrite()
     await Promise.all([firstSave, secondSave])
-    expect(writeCount).toBe(2)
+    expect(writeCount()).toBe(2)
   })
 
   it('flushes a queued tab again when its save lane reaches the write boundary', async () => {
@@ -145,9 +136,7 @@ describe('useAutoSaveStore', () => {
     const secondTab = tabsStore.createTab('/tmp/second.md', '# Second')
     tabsStore.setModified(firstTab.id, true)
     tabsStore.setModified(secondTab.id, true)
-    const firstWrite = deferred<number>()
-    const writes: Array<{ path: string; content: string }> = []
-    let writeCount = 0
+    const finishFirstWrite = backend.hold('write_file')
     let queuedEditReady = false
     const capture = () => {
       if (queuedEditReady) {
@@ -156,35 +145,25 @@ describe('useAutoSaveStore', () => {
       }
     }
     const liveEditor = fakeLiveEditor(capture)
-    mockedInvoke.mockImplementation(async (command, args) => {
-      if (command === 'get_file_modified_time') return 100
-      if (command === 'write_file') {
-        writes.push(args as { path: string; content: string })
-        writeCount += 1
-        if (writeCount === 1) return firstWrite.promise
-        return 100
-      }
-      return undefined
-    })
 
     try {
       const firstSave = autoSaveStore.saveTab(firstTab.id)
       const secondSave = autoSaveStore.saveTab(secondTab.id)
-      await vi.waitFor(() => expect(writeCount).toBe(1))
+      await vi.waitFor(() => expect(writeCount()).toBe(1))
 
       // Model a rich edit after the queued save's initial capture. The
       // mounted Editor's capture listener publishes it at performSave().
       queuedEditReady = true
       tabsStore.markContentChanged(secondTab.id)
       tabsStore.setModified(secondTab.id, true)
-      firstWrite.resolve(100)
+      finishFirstWrite()
 
       await Promise.all([firstSave, secondSave])
     } finally {
       liveEditor.unregister()
     }
 
-    expect(writes).toEqual([
+    expect(backend.calls('write_file')).toEqual([
       { path: '/tmp/first.md', content: '# First' },
       { path: '/tmp/second.md', content: '# Second latest' },
     ])
@@ -199,27 +178,14 @@ describe('useAutoSaveStore', () => {
     tabsStore.setModified(tab.id, true)
     autoSaveStore.knownModifiedTimes['/tmp/note.md'] = 100
 
-    let writeCount = 0
-    let modifiedTime = 200
-    mockedInvoke.mockImplementation(async (command) => {
-      if (command === 'get_file_modified_time') return modifiedTime
-      if (command === 'read_file') return '# External'
-      if (command === 'write_file') {
-        writeCount += 1
-        modifiedTime = 201
-        return modifiedTime
-      }
-      return undefined
-    })
-
     const scan = autoSaveStore.checkForExternalChanges()
     await vi.waitFor(() => expect(autoSaveStore.conflictDialog).not.toBeNull())
-    expect(writeCount).toBe(0)
+    expect(writeCount()).toBe(0)
 
     autoSaveStore.resolveConflict('overwrite')
     await expect(scan).resolves.toBeUndefined()
 
-    expect(writeCount).toBe(1)
+    expect(writeCount()).toBe(1)
     expect(autoSaveStore.conflictDialog).toBeNull()
     expect(tabsStore.tabs[0]?.isModified).toBe(false)
   })
@@ -232,24 +198,13 @@ describe('useAutoSaveStore', () => {
     const tab = tabsStore.createTab('/tmp/note.md', '# Local')
     tabsStore.setModified(tab.id, true)
     autoSaveStore.knownModifiedTimes['/tmp/note.md'] = 100
-    const write = deferred<number>()
-    let writeCount = 0
-    let modifiedTime = 200
-    mockedInvoke.mockImplementation(async (command) => {
-      if (command === 'get_file_modified_time') return modifiedTime
-      if (command === 'read_file') return '# External'
-      if (command === 'write_file') {
-        writeCount += 1
-        return write.promise
-      }
-      return undefined
-    })
+    const finishWrite = backend.hold('write_file')
 
     const scan = autoSaveStore.checkForExternalChanges()
     await vi.waitFor(() => expect(autoSaveStore.conflictDialog).not.toBeNull())
     autoSaveStore.resolveConflict('overwrite')
     await expect(scan).resolves.toBeUndefined()
-    await vi.waitFor(() => expect(writeCount).toBe(1))
+    await vi.waitFor(() => expect(writeCount()).toBe(1))
 
     const closing = tabsStore.closeTab(tab.id)
     let closeSettled = false
@@ -259,8 +214,7 @@ describe('useAutoSaveStore', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(closeSettled).toBe(false)
 
-    modifiedTime = 201
-    write.resolve(modifiedTime)
+    finishWrite()
     await expect(closing).resolves.toBe(true)
     expect(tabsStore.tabs).toHaveLength(0)
   })
@@ -273,50 +227,21 @@ describe('useAutoSaveStore', () => {
     const tab = tabsStore.createTab(null, '# Draft')
     tabsStore.setModified(tab.id, true)
     const dialog = deferred<string | null>()
-    let dialogCount = 0
-    let writeCount = 0
-    mockedInvoke.mockImplementation(async (command) => {
-      if (command === 'save_file_dialog') {
-        dialogCount += 1
-        return dialog.promise
-      }
-      if (command === 'write_file') {
-        writeCount += 1
-        return 100
-      }
-      return command === 'get_file_modified_time' ? 100 : undefined
-    })
+    const dialogCount = () => backend.calls('save_file_dialog').length
+    backend.respond('save_file_dialog', () => dialog.promise)
 
     const first = autoSaveStore.saveTabAs(tab.id)
-    await vi.waitFor(() => expect(dialogCount).toBe(1))
+    await vi.waitFor(() => expect(dialogCount()).toBe(1))
     const second = autoSaveStore.saveTabAs(tab.id)
-    expect(dialogCount).toBe(1)
+    expect(dialogCount()).toBe(1)
 
     dialog.resolve('/tmp/draft.md')
     await expect(Promise.all([first, second])).resolves.toEqual([true, true])
-    expect(dialogCount).toBe(1)
-    expect(writeCount).toBe(1)
+    expect(dialogCount()).toBe(1)
+    expect(writeCount()).toBe(1)
   })
 
   describe('modified-time baseline', () => {
-    function mockDisk(initialTime: number) {
-      const disk = { time: initialTime, content: '# External', writes: 0, reads: 0 }
-      mockedInvoke.mockImplementation(async (command) => {
-        if (command === 'get_file_modified_time') return disk.time
-        if (command === 'read_file') {
-          disk.reads += 1
-          return disk.content
-        }
-        if (command === 'write_file') {
-          disk.writes += 1
-          disk.time += 10
-          return disk.time
-        }
-        return undefined
-      })
-      return disk
-    }
-
     it('trusts the mtime write_file returns, so a write right after ours is detected', async () => {
       const tabsStore = useTabsStore()
       const autoSaveStore = useAutoSaveStore()
@@ -352,22 +277,19 @@ describe('useAutoSaveStore', () => {
       tabsStore.setModified(dirty.id, true)
       autoSaveStore.knownModifiedTimes['/tmp/clean.md'] = 100
       autoSaveStore.knownModifiedTimes['/tmp/dirty.md'] = 100
-      const reads: unknown[] = []
-      mockedInvoke.mockImplementation(async (command, args) => {
-        if (command === 'get_file_modified_time') return 200
-        if (command === 'read_file') {
-          reads.push(args)
-          // A file that outgrew the limit while open is refused, not loaded.
-          throw "'x' is too large to open (900.0 MB; Leaf opens text files up to 4.0 MB)."
-        }
-        return undefined
-      })
+      backend.changeOnDisk('/tmp/clean.md', '')
+      backend.changeOnDisk('/tmp/dirty.md', '')
+      // A file that outgrew the limit while open is refused, not loaded.
+      backend.fail(
+        'read_file',
+        "'x' is too large to open (900.0 MB; Leaf opens text files up to 4.0 MB).",
+      )
 
       // External-change scan (clean tab) and the pre-save conflict check (dirty tab).
       await autoSaveStore.checkForExternalChanges()
       await expect(autoSaveStore.saveTab(dirty.id)).resolves.toBe(false)
 
-      expect(reads).toEqual([
+      expect(backend.calls('read_file')).toEqual([
         { path: '/tmp/clean.md', maxBytes: MAX_OPEN_BYTES },
         { path: '/tmp/dirty.md', maxBytes: MAX_OPEN_BYTES },
         { path: '/tmp/dirty.md', maxBytes: MAX_OPEN_BYTES },
@@ -389,10 +311,6 @@ describe('useAutoSaveStore', () => {
       const overLimit = '日'.repeat(1.5 * 1024 * 1024)
       expect(overLimit.length).toBeLessThan(MAX_OPEN_BYTES)
       const tab = tabsStore.createTab('/tmp/big.csv', overLimit)
-      // The file's modified time always matches the last write: no conflict.
-      mockedInvoke.mockImplementation(async (command) =>
-        command === 'write_file' || command === 'get_file_modified_time' ? 100 : undefined,
-      )
       const saveEdited = async (markdown: string) => {
         tabsStore.saveEditorState(tab.id, { markdown })
         tabsStore.setModified(tab.id, true)
@@ -419,11 +337,7 @@ describe('useAutoSaveStore', () => {
       expect(autoSaveStore.saveNotification).toEqual(warning)
 
       // Shrunk by another program and reloaded, then grown past it here again.
-      mockedInvoke.mockImplementation(async (command) => {
-        if (command === 'get_file_modified_time') return 200
-        if (command === 'read_file') return 'shrunk elsewhere'
-        return command === 'write_file' ? 200 : undefined
-      })
+      backend.changeOnDisk('/tmp/big.csv', 'shrunk elsewhere')
       await autoSaveStore.checkForExternalChanges()
       expect(tab.editorState.markdown).toBe('shrunk elsewhere')
       await saveEdited(overLimit)
@@ -435,9 +349,6 @@ describe('useAutoSaveStore', () => {
       const autoSaveStore = useAutoSaveStore()
       disableAutoSave()
       const overLimit = '日'.repeat(1.5 * 1024 * 1024)
-      mockedInvoke.mockImplementation(async (command) =>
-        command === 'write_file' || command === 'get_file_modified_time' ? 100 : undefined,
-      )
       const saveOverLimit = async () => {
         const tab = tabsStore.createTab('/tmp/big.csv', overLimit)
         tabsStore.setModified(tab.id, true)
@@ -523,10 +434,6 @@ describe('useAutoSaveStore', () => {
       disableAutoSave()
       tabsStore.createTab('/tmp/gone.md', '# Gone')
       autoSaveStore.knownModifiedTimes['/tmp/gone.md'] = 100
-      mockedInvoke.mockImplementation(async (command) => {
-        if (command === 'get_file_modified_time') throw 'No such file or directory'
-        return undefined
-      })
 
       await autoSaveStore.checkForExternalChanges()
 
@@ -539,13 +446,14 @@ describe('useAutoSaveStore', () => {
       disableAutoSave()
       const tab = tabsStore.createTab('/tmp/notes.md', 'short')
       autoSaveStore.knownModifiedTimes['/tmp/notes.md'] = 100
-      const disk = mockDisk(200)
       // The body alone is at the limit; front matter takes the document over it.
-      disk.content = `---\ntitle: ${'t'.repeat(1000)}\n---\n${'x'.repeat(MAX_RICH_CHARS)}`
+      const content = `---\ntitle: ${'t'.repeat(1000)}\n---\n${'x'.repeat(MAX_RICH_CHARS)}`
+      backend.changeOnDisk('/tmp/notes.md', content)
+      backend.changeOnDisk('/tmp/notes-copy.md', content)
 
       await autoSaveStore.checkForExternalChanges()
       expect(tab.sourceOnly).toBe('too-large')
-      expect(autoSaveStore.serializeTabToFile(tab)).toBe(disk.content)
+      expect(autoSaveStore.serializeTabToFile(tab)).toBe(content)
 
       // Opening the same content gives the same answer.
       const opened = await tabsStore.openFile('/tmp/notes-copy.md')
@@ -558,14 +466,14 @@ describe('useAutoSaveStore', () => {
       disableAutoSave()
       const tab = tabsStore.createTab('/tmp/k8s.yaml', 'a: 0\n')
       autoSaveStore.knownModifiedTimes['/tmp/k8s.yaml'] = 100
-      const disk = mockDisk(200)
-      disk.content = '---\na: 1\n---\n\nb: 2\n'
+      const content = '---\na: 1\n---\n\nb: 2\n'
+      backend.changeOnDisk('/tmp/k8s.yaml', content)
 
       await autoSaveStore.checkForExternalChanges()
 
       expect(tab.editorState.frontmatter).toBeNull()
-      expect(tab.editorState.markdown).toBe(disk.content)
-      expect(autoSaveStore.serializeTabToFile(tab)).toBe(disk.content)
+      expect(tab.editorState.markdown).toBe(content)
+      expect(autoSaveStore.serializeTabToFile(tab)).toBe(content)
     })
 
     it('makes a tab source-only when its file outgrows the rich editor on disk', async () => {
@@ -574,16 +482,15 @@ describe('useAutoSaveStore', () => {
       disableAutoSave()
       const tab = tabsStore.createTab('/tmp/log.txt', 'short')
       autoSaveStore.knownModifiedTimes['/tmp/log.txt'] = 100
-      const disk = mockDisk(200)
-      disk.content = 'x'.repeat(MAX_RICH_CHARS + 1)
+      const content = 'x'.repeat(MAX_RICH_CHARS + 1)
+      backend.changeOnDisk('/tmp/log.txt', content)
 
       await autoSaveStore.checkForExternalChanges()
-      expect(tab.editorState.markdown).toBe(disk.content)
+      expect(tab.editorState.markdown).toBe(content)
       expect(tab.sourceOnly).toBe('too-large')
 
       // And rich editing comes back when it shrinks again.
-      disk.time = 300
-      disk.content = 'short again'
+      backend.changeOnDisk('/tmp/log.txt', 'short again')
       await autoSaveStore.checkForExternalChanges()
       expect(tab.sourceOnly).toBeNull()
     })
@@ -593,11 +500,11 @@ describe('useAutoSaveStore', () => {
       const autoSaveStore = useAutoSaveStore()
       tabsStore.createTab('/tmp/note.md', '# Local')
       autoSaveStore.knownModifiedTimes['/tmp/note.md'] = 200
-      const disk = mockDisk(100) // git checkout / rsync -t restore an older mtime
+      backend.changeOnDisk('/tmp/note.md', '# External', 100) // git checkout / rsync -t restore an older mtime
 
       await autoSaveStore.checkForExternalChanges()
 
-      expect(disk.reads).toBe(1)
+      expect(backend.calls('read_file')).toHaveLength(1)
       expect(tabsStore.tabs[0]?.editorState.markdown).toBe('# External')
     })
 
@@ -608,11 +515,11 @@ describe('useAutoSaveStore', () => {
       const tab = tabsStore.createTab('/tmp/note.md', '# Local')
       tabsStore.setModified(tab.id, true)
       autoSaveStore.knownModifiedTimes['/tmp/note.md'] = 200
-      const disk = mockDisk(100)
+      backend.changeOnDisk('/tmp/note.md', '# External', 100)
 
       const save = autoSaveStore.saveTab(tab.id)
       await vi.waitFor(() => expect(autoSaveStore.conflictDialog).not.toBeNull())
-      expect(disk.writes).toBe(0)
+      expect(writeCount()).toBe(0)
       autoSaveStore.resolveConflict('cancel')
       await expect(save).resolves.toBe(false)
     })
@@ -623,7 +530,6 @@ describe('useAutoSaveStore', () => {
       disableAutoSave()
       const tab = tabsStore.createTab('/tmp/note.md', '# One')
       tabsStore.setModified(tab.id, true)
-      const disk = mockDisk(100)
 
       await expect(autoSaveStore.saveTab(tab.id)).resolves.toBe(true)
       await autoSaveStore.checkForExternalChanges()
@@ -632,8 +538,8 @@ describe('useAutoSaveStore', () => {
       await expect(autoSaveStore.saveTab(tab.id)).resolves.toBe(true)
       await autoSaveStore.checkForExternalChanges()
 
-      expect(disk.writes).toBe(2)
-      expect(disk.reads).toBe(0)
+      expect(writeCount()).toBe(2)
+      expect(backend.calls('read_file')).toHaveLength(0)
       expect(autoSaveStore.conflictDialog).toBeNull()
       expect(tabsStore.tabs[0]?.editorState.markdown).toBe('# Two')
     })
