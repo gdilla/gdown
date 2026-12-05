@@ -533,7 +533,7 @@ export const useTabsStore = defineStore('tabs', () => {
       return tab
     } catch (err) {
       console.error(`Failed to open file '${filePath}':`, err)
-      notify(err instanceof Error ? err.message : String(err), 'error')
+      notify(backend.errorMessage(err), 'error')
       return null
     }
   }

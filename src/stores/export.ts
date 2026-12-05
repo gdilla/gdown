@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import * as backend from '../backend'
+import { errorMessage } from '../backend'
 import type { ExportConfig, ExportFormat, ExportFormatInfo, PandocInfo } from '../backend'
 import { useTabsStore } from './tabs'
 import { useExportSettingsStore } from './exportSettings'
@@ -189,7 +190,7 @@ export const useExportStore = defineStore('export', () => {
       return true
     } catch (err) {
       pandocInfo.value = null
-      pandocError.value = typeof err === 'string' ? err : String(err)
+      pandocError.value = errorMessage(err)
       pandocChecked.value = true
       status.value = 'error'
       statusMessage.value = pandocError.value
@@ -387,7 +388,7 @@ export const useExportStore = defineStore('export', () => {
       extraArguments = parsePandocArgs(extraFlagsOption)
     } catch (err) {
       status.value = 'error'
-      statusMessage.value = `Invalid Pandoc flags: ${err instanceof Error ? err.message : String(err)}`
+      statusMessage.value = `Invalid Pandoc flags: ${errorMessage(err)}`
       return false
     }
 
@@ -424,7 +425,7 @@ export const useExportStore = defineStore('export', () => {
       config = await backend.getExportConfig(formatId)
     } catch (err) {
       status.value = 'error'
-      statusMessage.value = `Failed to load export settings: ${typeof err === 'string' ? err : String(err)}`
+      statusMessage.value = `Failed to load export settings: ${errorMessage(err)}`
       return false
     }
 

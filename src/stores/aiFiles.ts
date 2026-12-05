@@ -1,6 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { findClaudeProjectDir, findInstructionFiles, listFilesWithMtime } from '../backend'
+import {
+  errorMessage,
+  findClaudeProjectDir,
+  findInstructionFiles,
+  listFilesWithMtime,
+} from '../backend'
 
 /** Categorized AI file for display in the sidebar */
 export interface AiFile {
@@ -85,7 +90,7 @@ export const useAiFilesStore = defineStore('aiFiles', () => {
       lastScanAt = Date.now()
     } catch (e) {
       if (currentRequestId === requestId) {
-        error.value = typeof e === 'string' ? e : String(e)
+        error.value = errorMessage(e)
         console.error('Failed to discover AI files:', e)
       }
     } finally {

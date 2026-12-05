@@ -1,6 +1,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { getFileModifiedTime, readFile, saveFileDialog, writeFile } from '../backend'
+import {
+  errorMessage as backendErrorMessage,
+  getFileModifiedTime,
+  readFile,
+  saveFileDialog,
+  writeFile,
+} from '../backend'
 import { usePreferencesStore } from './preferences'
 import { useTabsStore } from './tabs'
 import { assembleFrontMatter } from '../utils/frontmatter'
@@ -94,7 +100,7 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
   }
 
   function formatWriteError(err: unknown): string {
-    const message = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err)
+    const message = backendErrorMessage(err)
 
     if (/permission denied|permission/i.test(message)) {
       return 'Permission denied. The file or directory may be read-only.'

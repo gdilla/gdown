@@ -7,6 +7,7 @@
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { errorMessage } from '../backend'
 import type { PrintContent } from '../utils/publishDocument'
 
 export type PublishStatus = 'idle' | 'working' | 'success' | 'error'
@@ -60,7 +61,7 @@ export const usePublishStore = defineStore('publish', () => {
         setStatus('idle')
         return
       }
-      setStatus('error', err instanceof Error ? err.message : String(err))
+      setStatus('error', errorMessage(err))
     }
   }
 
@@ -74,7 +75,7 @@ export const usePublishStore = defineStore('publish', () => {
       await copyAsRichText(getHtml(), title)
       setStatus('success', 'Copied as rich text')
     } catch (err) {
-      setStatus('error', err instanceof Error ? err.message : String(err))
+      setStatus('error', errorMessage(err))
     }
   }
 
@@ -94,7 +95,7 @@ export const usePublishStore = defineStore('publish', () => {
       await printDocument(content)
       return true
     } catch (err) {
-      setStatus('error', `Print failed: ${err instanceof Error ? err.message : String(err)}`)
+      setStatus('error', `Print failed: ${errorMessage(err)}`)
       return false
     } finally {
       printing = false

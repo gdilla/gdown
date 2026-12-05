@@ -195,7 +195,7 @@ export const useSidebarStore = defineStore('sidebar', () => {
       recentFiles.addRecentFolder(path)
     } catch (e) {
       if (requestId === folderRequestId) {
-        error.value = typeof e === 'string' ? e : String(e)
+        error.value = backend.errorMessage(e)
         console.error('Failed to open folder:', e)
       }
     } finally {
@@ -223,7 +223,7 @@ export const useSidebarStore = defineStore('sidebar', () => {
       if (childrenRequestIds.get(path) === requestId) {
         directoryErrors.value = {
           ...directoryErrors.value,
-          [path]: typeof e === 'string' ? e : String(e),
+          [path]: backend.errorMessage(e),
         }
         console.error(`Failed to load directory '${path}':`, e)
       }
@@ -276,7 +276,7 @@ export const useSidebarStore = defineStore('sidebar', () => {
         await openFolder(path)
       }
     } catch (e) {
-      error.value = typeof e === 'string' ? e : String(e)
+      error.value = backend.errorMessage(e)
       console.error('Failed to open folder dialog:', e)
     }
   }

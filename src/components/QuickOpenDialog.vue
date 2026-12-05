@@ -24,7 +24,7 @@
 
 <script setup lang="ts">
 import { ref, nextTick, onMounted, onUnmounted } from 'vue'
-import { resolveFilePath } from '../backend'
+import { errorMessage, resolveFilePath } from '../backend'
 import { useTabsStore } from '../stores/tabs'
 import { useSidebarStore } from '../stores/sidebar'
 
@@ -77,7 +77,7 @@ async function submit() {
     await tabsStore.openFile(result.canonical_path)
     close()
   } catch (err) {
-    error.value = String(err)
+    error.value = errorMessage(err)
   }
 }
 
