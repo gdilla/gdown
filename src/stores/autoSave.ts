@@ -304,11 +304,6 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
         recoveryTabsNeedingConflict.delete(tabId)
         lastSavedAt.value = new Date()
         setActiveStatus('saved', tabId)
-        window.dispatchEvent(
-          new CustomEvent('gdown:auto-saved', {
-            detail: { tabId, filePath, timestamp: lastSavedAt.value.getTime() },
-          }),
-        )
         return true
       }
 
@@ -322,11 +317,6 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
       setActiveStatus('error', tabId)
       console.error(`Save failed for '${filePath}':`, message)
       showNotification(`Save failed: ${message}`, 'error')
-      window.dispatchEvent(
-        new CustomEvent('gdown:auto-save-error', {
-          detail: { tabId, filePath, error: message },
-        }),
-      )
       return false
     }
   }
