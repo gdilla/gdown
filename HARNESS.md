@@ -47,7 +47,12 @@ The package scripts are the source of truth for gates:
 | `pnpm verify:release` | the PR gate plus the Tauri `.app` bundle build (`--bundles app`) |
 | `pnpm dev` / `pnpm vite:dev` | Tauri / frontend development servers |
 
-Run `pnpm verify:pr` before reporting a PR-ready change. Run
+Run `pnpm verify:pr` before reporting a PR-ready change, and run it on one
+branch at a time: a second gate or parallel agent builds on the same machine
+make the wall-clock test `markdownConverter.test.ts` "serializes 5,000 task
+items… in linear time" time out with no code at fault (seen four times on
+2026-12-05). If that test alone fails under load, re-run the gate by itself;
+do not edit the test. Run
 `pnpm verify:release` before an explicitly requested release. Do not use
 `--no-verify`, skip a gate, or manually symlink generated binaries to conceal a
 failure. Report the command, first relevant error, and whether it is a setup or
@@ -68,6 +73,14 @@ Rust export integration tests exercise the converter instead of silently
 passing on a skipped test. A local `cargo test` without Pandoc can still report
 those tests as passed while skipping their bodies; record export coverage as
 unavailable for that run.
+
+## Risk tiers
+
+`docs/agents/risk-rubric.md` says how risky each path is, by what a change to it
+can break; `.claude/preflight-policy.json` is the machine copy `/preflight`
+runs. A HIGH-tier path (anything that decides what reaches the user's files, or
+what the app may do on the machine) gets a human reading the diff, whatever its
+size. Keep the two files in step; the rubric wins when they disagree.
 
 ## Review evidence
 

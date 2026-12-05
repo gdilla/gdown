@@ -1,0 +1,173 @@
+{
+  "version": 2,
+  "repo": "gdilla/gdown",
+  "_source": {
+    "rubric": "docs/agents/risk-rubric.md",
+    "note": "Machine copy of the rubric. If the two disagree, the rubric is right and this file is stale."
+  },
+  "confidenceFloor": 0.6,
+  "maxCommitsBehindBase": 15,
+  "requiredGates": [
+    "build",
+    "tests_scoped"
+  ],
+  "requiredReviewers": [
+    "correctness",
+    "security"
+  ],
+  "blockingReviewers": [
+    "security"
+  ],
+  "burden": {
+    "maxChangedLines": 400,
+    "maxFiles": 25,
+    "maxReviewableLines": 10000
+  },
+  "reviewDepth": {
+    "LOW": "Read the verdict block only.",
+    "MEDIUM": "Read the files cited above, changed hunks only.",
+    "HIGH": "Do NOT accept on the verdict alone. Walk the diff hunk by hunk; for a change to how content reaches disk, try it in the app on a throwaway file."
+  },
+  "tiers": {
+    "unmatchedDefault": "MEDIUM",
+    "unmatchedHigh": [],
+    "high": [
+      {
+        "glob": "src/stores/autoSave.ts",
+        "why": "The one owner of writes to disk (ADR-0001): serialisation, revisions, conflict checks."
+      },
+      {
+        "glob": "src/liveDocument.ts",
+        "why": "Hands the open document between the editors and tab state; a mistake loses edits or writes one tab into another."
+      },
+      {
+        "glob": "src/utils/markdownConverter.ts",
+        "why": "Decides the bytes written when a rich-editor document is saved."
+      },
+      {
+        "glob": "src/utils/frontmatter.ts",
+        "why": "Splits and joins front matter for every save."
+      },
+      {
+        "glob": "src/utils/imagePathResolver.ts",
+        "why": "Decides the image paths written into saved markdown."
+      },
+      {
+        "glob": "src/utils/documentLimits.ts",
+        "why": "Decides which files must never load in the rich editor; a mistake lets a CSV or plain-text file be rewritten as markdown on save."
+      },
+      {
+        "glob": "src-tauri/src/commands/fs.rs",
+        "why": "Atomic writes, symlink and permission safety, the open-size limit."
+      },
+      {
+        "glob": "src-tauri/src/commands/export.rs",
+        "why": "Runs Pandoc as a subprocess and writes, renames and removes files at chosen paths."
+      },
+      {
+        "glob": "src-tauri/capabilities/**",
+        "why": "Tauri permissions: what the webview may ask the system to do."
+      },
+      {
+        "glob": "src-tauri/tauri.conf.json",
+        "why": "App identity, security settings, asset scope."
+      },
+      {
+        "glob": ".github/**",
+        "why": "CI and repository settings decide what counts as passing."
+      },
+      {
+        "glob": "vitest.config.ts",
+        "why": "Defines which tests the gate runs."
+      },
+      {
+        "glob": "eslint.config.js",
+        "why": "Defines the lint half of the gate, including the rule that keeps invoke inside src/backend.ts."
+      },
+      {
+        "glob": ".husky/**",
+        "why": "The pre-commit hook is part of the gate."
+      },
+      {
+        "glob": "docs/agents/risk-rubric.md",
+        "why": "Editing the rubric changes the gate itself."
+      },
+      {
+        "glob": ".claude/preflight-policy.json",
+        "why": "Editing the policy changes the gate itself."
+      }
+    ],
+    "medium": [
+      {
+        "glob": "package.json",
+        "why": "Dependencies: a new one needs the owner's say-so."
+      },
+      {
+        "glob": "pnpm-lock.yaml",
+        "why": "Dependencies."
+      },
+      {
+        "glob": "pnpm-workspace.yaml",
+        "why": "Holds the build-script policy for dependencies."
+      },
+      {
+        "glob": "src-tauri/Cargo.toml",
+        "why": "Dependencies."
+      },
+      {
+        "glob": "src-tauri/Cargo.lock",
+        "why": "Dependencies."
+      }
+    ],
+    "low": [
+      {
+        "glob": "src/__tests__/**",
+        "why": "Tests and fixtures. Worst case is a bad test."
+      },
+      {
+        "glob": "**/*.md",
+        "why": "Prose, no runtime effect."
+      },
+      {
+        "glob": "docs/**",
+        "why": "Docs, no runtime effect."
+      },
+      {
+        "glob": "**/*.css",
+        "why": "Styling; theme tokens are guarded by colorLiterals.test.ts."
+      },
+      {
+        "glob": ".claude/**",
+        "why": "Local agent setup, not shipped."
+      }
+    ]
+  },
+  "contentRules": [
+    {
+      "id": "new-backend-reach",
+      "pattern": "#\\[tauri::command\\]|Command::new",
+      "appliesTo": [
+        "src-tauri/src/**"
+      ],
+      "excludes": [
+        "src-tauri/src/commands/fs.rs",
+        "src-tauri/src/commands/export.rs"
+      ],
+      "tier": "HIGH",
+      "why": "Adds a backend command the webview can call, or starts a subprocess. Tauri capabilities do not change when a custom command is added, so this is where the app's reach really widens.",
+      "_evidence": "Measured 2026-12-05 over the last 60 commits on main, outside the two files already HIGH by path: fired on 4 commits (18cfc6f, bdddbc8, 385f4a1, e0172ad), each of which added or changed backend commands."
+    },
+    {
+      "id": "test-removed",
+      "matchOn": "fileStatus",
+      "pattern": "^D",
+      "appliesTo": [
+        "src/__tests__/**"
+      ],
+      "excludes": [],
+      "tier": "MEDIUM",
+      "why": "Deletes a test or a round-trip fixture. A removed test is a guard that stopped existing, so it is not graded LOW like an added or edited one."
+    }
+  ],
+  "suppressions": []
+}
