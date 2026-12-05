@@ -77,8 +77,8 @@ as verified, not applicable, or blocked:
 
 - **Save:** for a save-related change, identify the single write owner; prove body/frontmatter
   serialization, debounce ordering, conflict handling, and surfaced errors.
-- **Mode:** for a mode-related change, prove WYSIWYG↔Source content capture and restoration. Use the
-  `gdown:toggle-mode` path where required; a direct store toggle can lose edits.
+- **Mode:** for a mode-related change, prove WYSIWYG↔Source content capture and restoration. Switch
+  with `toggleEditorMode()` (`src/liveDocument.ts`); `editorModeStore.setMode()` alone does not capture the editor.
 - **Session:** for a session-related change, prove restore ordering, active-tab selection, untitled content,
   and the effect of the relevant preference.
 - **IPC:** for an IPC-related change, check that each frontend command is registered in Rust and that
