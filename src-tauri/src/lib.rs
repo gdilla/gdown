@@ -197,6 +197,37 @@ fn cancel_exit(state: tauri::State<'_, ExitState>) {
     exit.pending = false;
 }
 
+/// Menu items whose only job is to tell the frontend they were chosen.
+const FRONTEND_MENU_IDS: [&str; 20] = [
+    "new_file",
+    "open_file",
+    "open_folder",
+    "open_by_path",
+    "save_file",
+    "save_as",
+    "export",
+    "export_html",
+    "copy_rich_text",
+    "print_pdf",
+    "close_tab",
+    "toggle_sidebar",
+    "toggle_source_mode",
+    "toggle_outline",
+    "toggle_focus_mode",
+    "toggle_typewriter_mode",
+    "next_tab",
+    "prev_tab",
+    "open_preferences",
+    "clear_recent",
+];
+
+/// The event a frontend menu item emits: `save_as` -> `menu-save-as`.
+fn menu_event_name(menu_id: &str) -> Option<String> {
+    FRONTEND_MENU_IDS
+        .contains(&menu_id)
+        .then(|| format!("menu-{}", menu_id.replace('_', "-")))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let cli_file_paths = extract_file_paths_from_args();
@@ -434,106 +465,6 @@ pub fn run() {
             app.on_menu_event(move |app_handle, event| {
                 let id = event.id().0.as_str();
                 match id {
-                    "new_file" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-new-file", ());
-                        }
-                    }
-                    "open_file" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-open-file", ());
-                        }
-                    }
-                    "open_folder" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-open-folder", ());
-                        }
-                    }
-                    "open_by_path" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-open-by-path", ());
-                        }
-                    }
-                    "save_file" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-save-file", ());
-                        }
-                    }
-                    "save_as" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-save-as", ());
-                        }
-                    }
-                    "export" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-export", ());
-                        }
-                    }
-                    "export_html" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-export-html", ());
-                        }
-                    }
-                    "copy_rich_text" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-copy-rich-text", ());
-                        }
-                    }
-                    "print_pdf" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-print-pdf", ());
-                        }
-                    }
-                    "close_tab" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-close-tab", ());
-                        }
-                    }
-                    "toggle_sidebar" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-toggle-sidebar", ());
-                        }
-                    }
-                    "toggle_source_mode" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-toggle-source-mode", ());
-                        }
-                    }
-                    "toggle_outline" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-toggle-outline", ());
-                        }
-                    }
-                    "toggle_focus_mode" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-toggle-focus-mode", ());
-                        }
-                    }
-                    "toggle_typewriter_mode" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-toggle-typewriter-mode", ());
-                        }
-                    }
-                    "next_tab" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-next-tab", ());
-                        }
-                    }
-                    "prev_tab" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-prev-tab", ());
-                        }
-                    }
-                    "open_preferences" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-open-preferences", ());
-                        }
-                    }
-                    "clear_recent" => {
-                        if let Some(window) = app_handle.get_webview_window("main") {
-                            let _ = window.emit("menu-clear-recent", ());
-                        }
-                    }
                     "quit" => request_frontend_exit(app_handle),
                     id if id.starts_with("theme-") => {
                         let theme = id.strip_prefix("theme-").unwrap_or("light");
@@ -549,7 +480,13 @@ pub fn run() {
                             let _ = window.emit("menu-set-theme", theme_value);
                         }
                     }
-                    _ => {}
+                    _ => {
+                        if let Some(event_name) = menu_event_name(id) {
+                            if let Some(window) = app_handle.get_webview_window("main") {
+                                let _ = window.emit(&event_name, ());
+                            }
+                        }
+                    }
                 }
             });
 
@@ -610,6 +547,43 @@ mod tests {
         assert!(!is_supported_file("/path/to/file.html"));
         assert!(!is_supported_file("/path/to/file.pdf"));
         assert!(!is_supported_file("/path/to/file"));
+    }
+
+    #[test]
+    fn every_frontend_menu_item_keeps_its_event_name() {
+        let expected = [
+            ("new_file", "menu-new-file"),
+            ("open_file", "menu-open-file"),
+            ("open_folder", "menu-open-folder"),
+            ("open_by_path", "menu-open-by-path"),
+            ("save_file", "menu-save-file"),
+            ("save_as", "menu-save-as"),
+            ("export", "menu-export"),
+            ("export_html", "menu-export-html"),
+            ("copy_rich_text", "menu-copy-rich-text"),
+            ("print_pdf", "menu-print-pdf"),
+            ("close_tab", "menu-close-tab"),
+            ("toggle_sidebar", "menu-toggle-sidebar"),
+            ("toggle_source_mode", "menu-toggle-source-mode"),
+            ("toggle_outline", "menu-toggle-outline"),
+            ("toggle_focus_mode", "menu-toggle-focus-mode"),
+            ("toggle_typewriter_mode", "menu-toggle-typewriter-mode"),
+            ("next_tab", "menu-next-tab"),
+            ("prev_tab", "menu-prev-tab"),
+            ("open_preferences", "menu-open-preferences"),
+            ("clear_recent", "menu-clear-recent"),
+        ];
+        assert_eq!(expected.len(), FRONTEND_MENU_IDS.len());
+        for (menu_id, event_name) in expected {
+            assert_eq!(menu_event_name(menu_id).as_deref(), Some(event_name));
+        }
+    }
+
+    #[test]
+    fn menu_items_handled_in_rust_emit_no_frontend_event() {
+        for menu_id in ["quit", "theme-dark", "undo", ""] {
+            assert_eq!(menu_event_name(menu_id), None);
+        }
     }
 
     #[test]
