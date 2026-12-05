@@ -4,6 +4,7 @@ import { useOutlineStore } from '../../stores/outline'
 import { useTabsStore } from '../../stores/tabs'
 import { useAutoSaveStore } from '../../stores/autoSave'
 import * as converter from '../../utils/markdownConverter'
+import * as clipboardUtils from '../../utils/clipboardUtils'
 import { MAX_RICH_CHARS } from '../../utils/documentLimits'
 
 describe('useOutlineStore', () => {
@@ -343,17 +344,6 @@ Some paragraph.
       return outlineStore
     }
 
-    it('renders a section with images the same way the rich editor displays them', () => {
-      const tabs = useTabsStore()
-      tabs.createTab('/docs/notes/doc.md', '# Title\n\n![pic](assets/my%20pic.png)\n')
-      const store = useOutlineStore()
-      store.updateFromMarkdown(tabs.activeTab!.editorState.markdown!)
-
-      expect(store.getSectionContent(0)!.html).toContain(
-        `src="asset://localhost/${encodeURIComponent('/docs/notes/assets/my pic.png')}"`,
-      )
-    })
-
     it('keeps a # line inside a math block in its section', () => {
       const store = setupWithMarkdown('# One\n\n$$\n# x\n$$\n\nAfter.\n\n# Two\n')
 
@@ -628,6 +618,29 @@ Some paragraph.
       expect(toHtml.mock.results[0]!.value).toBe('<p># not a heading</p>\n')
       toHtml.mockRestore()
       vi.unstubAllGlobals()
+    })
+
+    // The clipboard is pasted into other apps (mail, web editors): an asset URL
+    // would not load there and would give away the user's folder names.
+    it('copies image paths as written, never as local asset URLs', async () => {
+      const md = '# Title\n\n![pic](assets/my%20pic.png)\n\n![abs](/srv/shared/a.png)\n'
+      useTabsStore().createTab('/Users/me/notes/doc.md', md)
+      const outline = useOutlineStore()
+      outline.updateFromMarkdown(md)
+      const copy = vi.spyOn(clipboardUtils, 'copyAsRichText').mockResolvedValue()
+
+      await expect(outline.copySection(0, 'richtext')).resolves.toBe(true)
+      await expect(outline.copyWholeDocument('richtext')).resolves.toBe(true)
+
+      expect(copy).toHaveBeenCalledTimes(2)
+      for (const [html] of copy.mock.calls) {
+        expect(html).toContain('src="assets/my%20pic.png"')
+        expect(html).toContain('src="/srv/shared/a.png"')
+        expect(html).not.toContain('asset://')
+        expect(html).not.toContain('data-original-src')
+        expect(html).not.toMatch(/Users(\/|%2F)me/i)
+      }
+      copy.mockRestore()
     })
 
     // An escaped backslash is one backslash, not an escape for what follows.

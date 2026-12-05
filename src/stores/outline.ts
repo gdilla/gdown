@@ -7,7 +7,7 @@ import { sourceOnlyNotice, tabSourceOnlyReason } from '../utils/documentLimits'
 import { serializeTabToFile, useAutoSaveStore } from './autoSave'
 import { flushLiveEditorState } from '../utils/flushEditorState'
 import { parseFrontMatter } from '../utils/frontmatter'
-import { getDocumentDir } from '../utils/imagePathResolver'
+import { unresolveImagePaths } from '../utils/imagePathResolver'
 
 export interface OutlineHeading {
   /** Unique identifier (based on position in doc) */
@@ -198,7 +198,7 @@ export const useOutlineStore = defineStore('outline', () => {
       .replace(/(?:\r\n|\r|\n)$/, '')
     // The escapes are markdown: they stay for the parser (`\# text` is not a
     // heading). The copy helpers remove them from the plain text they write.
-    const sectionHtml = markdownToHtml(sectionMd, getDocumentDir(tab?.filePath))
+    const sectionHtml = renderForClipboard(sectionMd)
     return { markdown: sectionMd, html: sectionHtml }
   }
 
@@ -250,7 +250,7 @@ export const useOutlineStore = defineStore('outline', () => {
     if (format === 'markdown') {
       await copyAsPlainText(markdown)
     } else {
-      const html = markdownToHtml(markdown, getDocumentDir(tab.filePath))
+      const html = renderForClipboard(markdown)
       await copyAsRichText(html, markdown)
     }
     return true
@@ -287,6 +287,16 @@ function extractTextFromNode(node: any): string {
     return node.content.map((child: any) => extractTextFromNode(child)).join('')
   }
   return ''
+}
+
+/**
+ * HTML for pasting into other apps: image paths stay as the markdown writes
+ * them. The editor's asset URLs load only inside Leaf and would give away the
+ * user's folder names, so no document folder is passed, and the absolute paths
+ * the converter resolves without one are put back.
+ */
+function renderForClipboard(markdown: string): string {
+  return unresolveImagePaths(markdownToHtml(markdown), null)
 }
 
 /** Lines with their terminators (\n, \r\n or a lone \r — counted as markdown-it does). */
