@@ -46,17 +46,17 @@ describe('App open-file events while a modal blocks app actions', () => {
 
   it('opens files immediately when nothing blocks', () => {
     const openFile = vi.spyOn(useTabsStore(), 'openFile').mockResolvedValue(null)
-    emitTauri('open-file', '/docs/a.md')
+    emitTauri('open-files', ['/docs/a.md'])
     expect(openFile).toHaveBeenCalledWith('/docs/a.md')
   })
 
-  it('queues open-file and open-files while Preferences is open, then opens them on close', async () => {
+  it('queues open-files while Preferences is open, then opens them on close', async () => {
     const preferences = usePreferencesStore()
     const openFile = vi.spyOn(useTabsStore(), 'openFile').mockResolvedValue(null)
     preferences.open()
     await flushPromises()
 
-    emitTauri('open-file', '/docs/a.md')
+    emitTauri('open-files', ['/docs/a.md'])
     emitTauri('open-files', ['/docs/b.md', '/docs/c.md'])
     expect(openFile).not.toHaveBeenCalled()
 
@@ -82,7 +82,7 @@ describe('App open-file events while a modal blocks app actions', () => {
 
     emitTauri('app-exit-requested', null)
     await flushPromises()
-    emitTauri('open-file', '/docs/late.md')
+    emitTauri('open-files', ['/docs/late.md'])
     finishClose(true)
     await flushPromises()
 
@@ -102,7 +102,7 @@ describe('App open-file events while a modal blocks app actions', () => {
 
     emitTauri('app-exit-requested', null)
     await flushPromises()
-    emitTauri('open-file', '/docs/kept.md')
+    emitTauri('open-files', ['/docs/kept.md'])
     finishClose(false)
     await flushPromises()
 
