@@ -319,6 +319,19 @@ describe('WYSIWYG markdown round-trip', () => {
     expect(editor.state.doc.child(2).textContent).toBe('const notADiagram = true\n')
   })
 
+  it('keeps a fence whose language only contains "mermaid" as a code block', async () => {
+    for (const lang of ['notmermaidx', '{mermaid}', 'mermaid-js']) {
+      setActivePinia(createPinia())
+      useTabsStore().createTab(DOC_PATH, `Before.\n\n\`\`\`${lang}\ngraph TD\n\`\`\`\n`)
+      const editor = await mountEditor()
+      expect([lang, editor.state.doc.child(1).type.name]).toEqual([lang, 'codeBlock'])
+      wrapper?.unmount()
+      wrapper = undefined
+    }
+    const source = 'Before.\n\n```notmermaidx\ngraph TD\n```\n'
+    expect(await roundTrip(source)).toBe(source)
+  })
+
   for (const [name, source] of [
     ['CLAUDE.md', claudeMd],
     ['README.md', readmeMd],

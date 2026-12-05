@@ -47,13 +47,12 @@ export const MermaidBlock = Node.create({
         priority: 60,
         preserveWhitespace: 'full' as const,
         getAttrs: (node: HTMLElement) => {
-          const codeEl = node.querySelector('code')
-          if (!codeEl) return false
-          const classAttr = codeEl.getAttribute('class') || ''
-          if (classAttr.includes('language-mermaid') || classAttr.includes('mermaid')) {
-            return {}
-          }
-          return false
+          // Exactly mermaid: `language-notmermaidx` or `language-mermaid-js` stay code blocks.
+          const isMermaid =
+            node.classList.contains('mermaid-block') ||
+            node.getAttribute('data-language') === 'mermaid' ||
+            node.querySelector('code')?.classList.contains('language-mermaid')
+          return isMermaid ? {} : false
         },
       },
       {
