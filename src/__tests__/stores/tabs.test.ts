@@ -6,6 +6,7 @@ import { useAutoSaveStore } from '../../stores/autoSave'
 import { usePreferencesStore } from '../../stores/preferences'
 import { useRecentFilesStore } from '../../stores/recentFiles'
 import { MAX_OPEN_BYTES, MAX_RICH_CHARS } from '../../utils/documentLimits'
+import { installFakeBackend } from '../helpers/fakeBackend'
 import { fakeLiveEditor } from '../helpers/fakeLiveEditor'
 
 const mockedInvoke = vi.mocked(invoke)
@@ -19,9 +20,11 @@ function deferred<T>() {
 }
 
 describe('useTabsStore', () => {
+  let backend: ReturnType<typeof installFakeBackend>
+
   beforeEach(() => {
     setActivePinia(createPinia())
-    mockedInvoke.mockReset()
+    backend = installFakeBackend({ files: { '/tmp/note.md': '# On disk' } })
   })
 
   describe('createTab', () => {
@@ -135,11 +138,6 @@ describe('useTabsStore', () => {
           promptOpen = true
           return decision.promise
         })
-        mockedInvoke.mockImplementation(async (command) => {
-          if (command === 'get_file_modified_time') return 100
-          return undefined
-        })
-
         const closing = store.closeTab(tab.id)
         await vi.waitFor(() => expect(promptOpen).toBe(true))
 
@@ -168,24 +166,16 @@ describe('useTabsStore', () => {
         preferences.autoSaveIntervalMs = 500
         const tab = store.createTab('/tmp/note.md', '# Draft')
         store.setModified(tab.id, true)
-        const writes: string[] = []
-        mockedInvoke.mockImplementation(async (command) => {
-          if (command === 'get_file_modified_time') return 100
-          if (command === 'write_file') {
-            writes.push(command)
-            throw new Error('disk full')
-          }
-          return undefined
-        })
+        backend.fail('write_file', 'disk full')
         store.setCloseDecisionHandler(async () => 'save')
 
         await expect(store.closeTab(tab.id)).resolves.toBe(false)
-        expect(writes).toHaveLength(1)
+        expect(backend.calls('write_file')).toHaveLength(1)
 
         await vi.advanceTimersByTimeAsync(500)
         for (let i = 0; i < 10; i += 1) await Promise.resolve()
 
-        expect(writes.length).toBeGreaterThanOrEqual(2)
+        expect(backend.calls('write_file').length).toBeGreaterThanOrEqual(2)
         expect(tab.isModified).toBe(true)
         autoSaveStore.cancelPending(tab.id)
       } finally {
@@ -198,10 +188,6 @@ describe('useTabsStore', () => {
       const tab = store.createTab('/tmp/note.md', '# Draft')
       store.setModified(tab.id, true)
       store.setCloseDecisionHandler(async () => 'save')
-      mockedInvoke
-        .mockResolvedValueOnce(100)
-        .mockResolvedValueOnce(undefined)
-        .mockResolvedValueOnce(101)
 
       await expect(store.closeTab(tab.id)).resolves.toBe(true)
       expect(store.tabs).toHaveLength(0)
@@ -221,10 +207,6 @@ describe('useTabsStore', () => {
         store.setModified(tab.id, true)
       }
       const liveEditor = fakeLiveEditor(capture)
-      mockedInvoke
-        .mockResolvedValueOnce(100)
-        .mockResolvedValueOnce(undefined)
-        .mockResolvedValueOnce(101)
 
       try {
         await expect(store.closeTab(tab.id)).resolves.toBe(true)
@@ -245,10 +227,7 @@ describe('useTabsStore', () => {
       store.setModified(tab.id, true)
       store.setCloseDecisionHandler(async () => 'save')
       const write = deferred<void>()
-      mockedInvoke
-        .mockResolvedValueOnce(100)
-        .mockReturnValueOnce(write.promise)
-        .mockResolvedValueOnce(101)
+      backend.respond('write_file', () => write.promise)
 
       const closing = store.closeTab(tab.id)
       await vi.waitFor(() => {
@@ -508,10 +487,7 @@ describe('useTabsStore', () => {
   describe('openFile', () => {
     it('reads recent file content before creating its tab', async () => {
       const store = useTabsStore()
-      mockedInvoke.mockResolvedValueOnce(`---
-title: Recent
----
-# From disk`)
+      backend.changeOnDisk('/tmp/recent.md', '---\ntitle: Recent\n---\n# From disk')
 
       const tab = await store.openFile('/tmp/recent.md')
 
@@ -525,7 +501,6 @@ title: Recent
 
     it('does not create a tab when the recent file cannot be read', async () => {
       const store = useTabsStore()
-      mockedInvoke.mockRejectedValueOnce(new Error('missing'))
 
       await expect(store.openFile('/tmp/missing.md')).resolves.toBeNull()
       expect(store.tabs).toHaveLength(0)
@@ -534,7 +509,8 @@ title: Recent
     it('reports why a file could not be opened instead of failing silently', async () => {
       const store = useTabsStore()
       // read_file refuses anything over maxBytes with a message for the user.
-      mockedInvoke.mockRejectedValueOnce(
+      backend.fail(
+        'read_file',
         "'huge.csv' is too large to open (21.7 MB; Leaf opens text files up to 4.0 MB).",
       )
 
@@ -552,7 +528,7 @@ title: Recent
     it('opens a CSV as plain text: source-only, content untouched', async () => {
       const store = useTabsStore()
       const csv = 'id,name\n1,with_underscores_\n2,"a *note*"\n'
-      mockedInvoke.mockResolvedValueOnce(csv)
+      backend.changeOnDisk('/tmp/data.csv', csv)
 
       const tab = await store.openFile('/tmp/data.csv')
 
@@ -564,7 +540,7 @@ title: Recent
       const store = useTabsStore()
       // Multi-document YAML: markdown front-matter handling would drop the blank line.
       const yaml = '---\na: 1\n---\n\nb: 2\n'
-      mockedInvoke.mockResolvedValueOnce(yaml)
+      backend.changeOnDisk('/tmp/k8s.yaml', yaml)
 
       const tab = await store.openFile('/tmp/k8s.yaml')
 
@@ -577,7 +553,7 @@ title: Recent
       const store = useTabsStore()
       // A small body under megabytes of front matter must not reach the rich editor.
       const content = `---\n${'key: value\n'.repeat(MAX_RICH_CHARS / 10)}---\n# Tiny body\n`
-      mockedInvoke.mockResolvedValueOnce(content)
+      backend.changeOnDisk('/tmp/meta.md', content)
 
       const tab = await store.openFile('/tmp/meta.md')
 
@@ -589,7 +565,7 @@ title: Recent
 
     it('opens markdown over the rich limit source-only and says so', async () => {
       const store = useTabsStore()
-      mockedInvoke.mockResolvedValueOnce('a'.repeat(MAX_RICH_CHARS + 1))
+      backend.changeOnDisk('/tmp/book.md', 'a'.repeat(MAX_RICH_CHARS + 1))
 
       const tab = await store.openFile('/tmp/book.md')
 
@@ -603,7 +579,7 @@ title: Recent
 
     it('opens ordinary markdown with rich editing available', async () => {
       const store = useTabsStore()
-      mockedInvoke.mockResolvedValueOnce('# Hello')
+      backend.changeOnDisk('/tmp/note.md', '# Hello')
 
       const tab = await store.openFile('/tmp/note.md')
 
@@ -636,7 +612,7 @@ title: Recent
 
     it('records every file it opens as recent, documents and images alike', async () => {
       const store = useTabsStore()
-      mockedInvoke.mockResolvedValueOnce('# Hello')
+      backend.changeOnDisk('/tmp/recorded.md', '# Hello')
 
       await store.openFile('/tmp/recorded.md')
       await store.openFile('/tmp/recorded.png')
@@ -650,7 +626,6 @@ title: Recent
 
     it('does not record a file that failed to open as recent', async () => {
       const store = useTabsStore()
-      mockedInvoke.mockRejectedValueOnce(new Error('missing'))
 
       await expect(store.openFile('/tmp/never-opened.md')).resolves.toBeNull()
 
