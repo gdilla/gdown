@@ -43,6 +43,8 @@ export const MermaidBlock = Node.create({
     return [
       {
         tag: 'pre',
+        // Ahead of the code block's rule, which matches every <pre>.
+        priority: 60,
         preserveWhitespace: 'full' as const,
         getAttrs: (node: HTMLElement) => {
           const codeEl = node.querySelector('code')

@@ -305,6 +305,20 @@ describe('WYSIWYG markdown round-trip', () => {
     vi.mocked(invoke).mockReset().mockResolvedValue('')
   })
 
+  it('loads a mermaid fence as a diagram block, and other fences as code blocks', async () => {
+    setActivePinia(createPinia())
+    useTabsStore().createTab(DOC_PATH, fixtures['../fixtures/roundtrip/mermaid.md']!)
+    const editor = await mountEditor()
+    const blocks: string[] = []
+    editor.state.doc.forEach((node) => blocks.push(node.type.name))
+    expect(blocks.slice(0, 3)).toEqual(['paragraph', 'mermaidBlock', 'codeBlock'])
+    // Like a code block, the node keeps the fence's final newline.
+    expect(editor.state.doc.child(1).textContent).toBe(
+      'graph TD\n  A[Start] --> B{Choice}\n  B -->|yes| C[Done]\n',
+    )
+    expect(editor.state.doc.child(2).textContent).toBe('const notADiagram = true\n')
+  })
+
   for (const [name, source] of [
     ['CLAUDE.md', claudeMd],
     ['README.md', readmeMd],
