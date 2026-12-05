@@ -237,6 +237,29 @@ export function markdownToHtml(markdown: string, documentDir: string | null = nu
   return resolveImagePaths(html, documentDir)
 }
 
+/**
+ * The headings of `markdown`, found with the loader's own block rules (so a
+ * `#` line inside code, an HTML block or `$$ … $$` is not one). No inline
+ * parsing: `text` is the heading's source text. `line` is its 0-based line.
+ */
+export function scanMarkdownHeadings(
+  markdown: string,
+): { line: number; level: number; text: string }[] {
+  const tokens: Token[] = []
+  md.block.parse(markdown.replace(/\r\n?/g, '\n'), md, {}, tokens)
+  return tokens.flatMap((token, i) =>
+    token.type === 'heading_open' && token.map
+      ? [
+          {
+            line: token.map[0],
+            level: Number(token.tag.slice(1)),
+            text: tokens[i + 1]?.content.trim() ?? '',
+          },
+        ]
+      : [],
+  )
+}
+
 // ─── HTML → Markdown (for serializing TipTap content) ─────────────────
 
 /** Markdown for a math node, or null when `node` is not one. */

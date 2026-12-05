@@ -112,6 +112,15 @@ describe('useOutlineStore', () => {
   })
 
   describe('updateFromMarkdown', () => {
+    // The rich editor loads `$$ … $$` as one math block; so must the outline.
+    it('does not count a # line inside a math block as a heading', () => {
+      const store = useOutlineStore()
+
+      store.updateFromMarkdown('# Real\n\n$$\n# not a heading\n$$\n\n## Also real\n')
+
+      expect(store.headings.map((heading) => heading.text)).toEqual(['Real', 'Also real'])
+    })
+
     it('extracts headings from markdown text', () => {
       const store = useOutlineStore()
 
@@ -343,6 +352,21 @@ Some paragraph.
       expect(store.getSectionContent(0)!.html).toContain(
         `src="asset://localhost/${encodeURIComponent('/docs/notes/assets/my pic.png')}"`,
       )
+    })
+
+    it('keeps a # line inside a math block in its section', () => {
+      const store = setupWithMarkdown('# One\n\n$$\n# x\n$$\n\nAfter.\n\n# Two\n')
+
+      expect(store.getSectionContent(0)!.markdown).toBe('# One\n\n$$\n# x\n$$\n\nAfter.')
+    })
+
+    // The serializer escaped these on purpose: they are text, not syntax.
+    it('renders escaped markdown as the text it is, not as a heading or list', () => {
+      const store = setupWithMarkdown('# Title\n\n\\# not a heading\n\n\\- not a list\n')
+
+      const { html } = store.getSectionContent(0)!
+      expect(html).toContain('<p># not a heading</p>')
+      expect(html).toContain('<p>- not a list</p>')
     })
 
     it('extracts section content between same-level headings', () => {
@@ -592,6 +616,27 @@ Some paragraph.
       await expect(outline.copyWholeDocument('richtext')).resolves.toBe(false)
       expect(toHtml).not.toHaveBeenCalled()
       toHtml.mockRestore()
+    })
+
+    it('renders the document it copies as rich text without un-escaping it first', async () => {
+      vi.stubGlobal('ClipboardItem', class {})
+      useTabsStore().createTab('/tmp/note.md', '\\# not a heading\n')
+      const toHtml = vi.spyOn(converter, 'markdownToHtml')
+
+      await expect(useOutlineStore().copyWholeDocument('richtext')).resolves.toBe(true)
+
+      expect(toHtml.mock.results[0]!.value).toBe('<p># not a heading</p>\n')
+      toHtml.mockRestore()
+      vi.unstubAllGlobals()
+    })
+
+    // An escaped backslash is one backslash, not an escape for what follows.
+    it('removes each escape once when copying markdown', async () => {
+      useTabsStore().createTab('/tmp/note.md', 'a \\\\# b')
+
+      await expect(useOutlineStore().copyWholeDocument('markdown')).resolves.toBe(true)
+
+      expect(clipboard.writeText).toHaveBeenCalledWith('a \\# b')
     })
 
     it('still cleans up Turndown escapes when copying a markdown document', async () => {

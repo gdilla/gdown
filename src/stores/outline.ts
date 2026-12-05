@@ -1,9 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useTabsStore } from './tabs'
-import MarkdownIt from 'markdown-it'
-import { markdownToHtml } from '../utils/markdownConverter'
-import { copyAsRichText, copyAsPlainText, unescapeMarkdown } from '../utils/clipboardUtils'
+import { markdownToHtml, scanMarkdownHeadings } from '../utils/markdownConverter'
+import { copyAsRichText, copyAsPlainText } from '../utils/clipboardUtils'
 import { sourceOnlyNotice, tabSourceOnlyReason } from '../utils/documentLimits'
 import { serializeTabToFile, useAutoSaveStore } from './autoSave'
 import { flushLiveEditorState } from '../utils/flushEditorState'
@@ -197,9 +196,10 @@ export const useOutlineStore = defineStore('outline', () => {
       .slice(startLine, endLine)
       .join('')
       .replace(/(?:\r\n|\r|\n)$/, '')
-    const cleanMd = unescapeMarkdown(sectionMd)
-    const sectionHtml = markdownToHtml(cleanMd, getDocumentDir(tab?.filePath))
-    return { markdown: cleanMd, html: sectionHtml }
+    // The escapes are markdown: they stay for the parser (`\# text` is not a
+    // heading). The copy helpers remove them from the plain text they write.
+    const sectionHtml = markdownToHtml(sectionMd, getDocumentDir(tab?.filePath))
+    return { markdown: sectionMd, html: sectionHtml }
   }
 
   /**
@@ -247,12 +247,11 @@ export const useOutlineStore = defineStore('outline', () => {
       return true
     }
 
-    const cleanMd = unescapeMarkdown(markdown)
     if (format === 'markdown') {
-      await copyAsPlainText(cleanMd)
+      await copyAsPlainText(markdown)
     } else {
-      const html = markdownToHtml(cleanMd, getDocumentDir(tab.filePath))
-      await copyAsRichText(html, cleanMd)
+      const html = markdownToHtml(markdown, getDocumentDir(tab.filePath))
+      await copyAsRichText(html, markdown)
     }
     return true
   }
@@ -290,26 +289,15 @@ function extractTextFromNode(node: any): string {
   return ''
 }
 
-// Block structure depends only on `html` (HTML blocks), so this matches the
-// WYSIWYG renderer's markdown-it config in utils/markdownConverter.ts.
-const blockParser = new MarkdownIt({ html: true })
-
-/** Block-level tokens only (no inline parsing). Token `map` values are 0-based lines. */
-function parseMarkdownBlocks(markdown: string): ReturnType<MarkdownIt['parse']> {
-  const tokens: ReturnType<MarkdownIt['parse']> = []
-  blockParser.block.parse(markdown.replace(/\r\n?/g, '\n'), blockParser, {}, tokens)
-  return tokens
-}
-
 /** Lines with their terminators (\n, \r\n or a lone \r — counted as markdown-it does). */
 function splitLines(markdown: string): string[] {
   return markdown.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? []
 }
 
 /**
- * Find non-empty ATX and setext headings with markdown-it, so fenced code (also
- * inside lists and blockquotes), indented code and HTML blocks are skipped
- * exactly as the WYSIWYG renderer skips them. `line` is the 0-based line index
+ * Find non-empty ATX and setext headings with the WYSIWYG loader's own parser, so
+ * fenced code (also inside lists and blockquotes), indented code, HTML blocks
+ * and math blocks are skipped exactly as it skips them. `line` is the 0-based line index
  * into `lines`; `offset` the character offset of that line in `markdown`.
  */
 function scanHeadings(markdown: string): {
@@ -324,20 +312,8 @@ function scanHeadings(markdown: string): {
     offset += line.length
   }
 
-  const headings: { line: number; offset: number; level: number; text: string }[] = []
-  const tokens = parseMarkdownBlocks(markdown)
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i]!
-    if (token.type !== 'heading_open' || !token.map) continue
-    const text = tokens[i + 1]?.content.trim() ?? ''
-    const line = token.map[0]
-    if (text)
-      headings.push({
-        line,
-        offset: offsets[line] ?? offset,
-        level: Number(token.tag.slice(1)),
-        text,
-      })
-  }
+  const headings = scanMarkdownHeadings(markdown)
+    .filter((heading) => heading.text)
+    .map((heading) => ({ ...heading, offset: offsets[heading.line] ?? offset }))
   return { lines, headings }
 }
