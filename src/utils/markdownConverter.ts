@@ -880,6 +880,19 @@ function prepareForTurndown(html: string): DocumentFragment {
         element.append(markers.empty)
       }
     }
+    // Turndown moves a link's whitespace-only text outside it and writes
+    // `[](url)`, which loads as no link. A marker at each end keeps the text
+    // inside (`[ ](url)`); the paragraph or heading rule removes the markers.
+    if (
+      element.nodeName === 'A' &&
+      element.hasAttribute('href') &&
+      /^(P|H[1-6])$/.test(element.parentElement?.nodeName ?? '') &&
+      /^\s+$/.test(element.textContent ?? '') &&
+      !element.querySelector('img, br')
+    ) {
+      element.prepend(markers.empty)
+      element.append(markers.empty)
+    }
     for (let child = element.firstElementChild; child; child = child.nextElementSibling) {
       pending.push(child)
     }
