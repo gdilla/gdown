@@ -6,6 +6,6 @@ import { registerLiveEditor } from '../../liveDocument'
  * store asks for the live document. Call `unregister` when the test ends.
  */
 export function fakeLiveEditor(capture: () => void = () => {}) {
-  const editor = { capture: vi.fn(capture) }
+  const editor = { capture: vi.fn(capture), load: vi.fn() }
   return { ...editor, unregister: registerLiveEditor(editor) }
 }

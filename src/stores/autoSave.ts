@@ -3,8 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { usePreferencesStore } from './preferences'
 import { useTabsStore } from './tabs'
-import { assembleFrontMatter, splitDocument } from '../utils/frontmatter'
-import { captureLiveDocument } from '../liveDocument'
+import { assembleFrontMatter } from '../utils/frontmatter'
+import { captureLiveDocument, loadDocument } from '../liveDocument'
 import { MAX_OPEN_BYTES, sourceOnlyReason } from '../utils/documentLimits'
 import type { Tab } from '../types/tab'
 
@@ -158,18 +158,13 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
     recoveryTabsNeedingConflict.add(tabId)
   }
 
-  function parseDiskContent(tabId: string, content: string) {
-    const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
-    return splitDocument(content, Boolean(tab?.sourceOnly))
-  }
-
   function applyDiskContent(tabId: string, content: string): void {
     const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
     if (!tab) return
     // Decide first, as opening does: the file may have grown past (or shrunk
     // back under) the rich editor's limit, and a source-only tab is stored whole.
     tab.sourceOnly = sourceOnlyReason(tab.filePath, content.length)
-    tabsStore.saveEditorState(tabId, { ...parseDiskContent(tabId, content), doc: null })
+    loadDocument(tabId, content)
     tabsStore.setModified(tabId, false)
     // What was read is within the open limit: a later save over it is a new crossing.
     if (tab.filePath) writtenOverOpenLimit.delete(tab.filePath)
@@ -233,14 +228,6 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
       showNotification(
         `↻ Reloaded ${tabsStore.tabs.find((tab) => tab.id === conflict.tabId)?.title ?? 'file'} from disk`,
         'warning',
-      )
-      window.dispatchEvent(
-        new CustomEvent('gdown:file-reloaded', {
-          detail: {
-            tabId: conflict.tabId,
-            markdown: parseDiskContent(conflict.tabId, conflict.diskContent).markdown,
-          },
-        }),
       )
       return
     }
@@ -578,12 +565,6 @@ export const useAutoSaveStore = defineStore('autoSave', () => {
         } else {
           applyDiskContent(currentTab.id, diskContent)
           knownModifiedTimes.value[filePath] = currentModTime
-          const markdown = parseDiskContent(currentTab.id, diskContent).markdown
-          window.dispatchEvent(
-            new CustomEvent('gdown:file-reloaded', {
-              detail: { tabId: currentTab.id, markdown },
-            }),
-          )
           showNotification(`↻ ${tab.title} updated`, 'warning')
         }
       } catch {

@@ -5,6 +5,7 @@ import { EditorView } from '@codemirror/view'
 import { redo, undo, undoDepth } from '@codemirror/commands'
 import SourceEditor from '../../components/source/SourceEditor.vue'
 import { useTabsStore } from '../../stores/tabs'
+import { loadDocument } from '../../liveDocument'
 import { useEditorModeStore } from '../../stores/editorMode'
 
 function viewOf(wrapper: VueWrapper): EditorView {
@@ -77,14 +78,9 @@ describe('SourceEditor undo history boundaries', () => {
     const view = viewOf(wrapper)
 
     type(view, 7, 7, ' typed')
-    // autoSave applies disk content to the tab before notifying the editor.
-    tabsStore.saveEditorState(tab.id, { markdown: '# From disk', doc: null })
+    // What autoSave does with content read from disk.
+    loadDocument(tab.id, '# From disk')
     tabsStore.setModified(tab.id, false)
-    window.dispatchEvent(
-      new CustomEvent('gdown:file-reloaded', {
-        detail: { tabId: tab.id, markdown: '# From disk' },
-      }),
-    )
     await flushPromises()
     undo(view)
 

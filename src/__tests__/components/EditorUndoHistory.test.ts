@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import type { Editor as TiptapEditor } from '@tiptap/core'
 import Editor from '../../components/Editor.vue'
 import { useTabsStore } from '../../stores/tabs'
+import { loadDocument } from '../../liveDocument'
 import { useFocusModeStore } from '../../stores/focusMode'
 import { focusModePluginKey } from '../../extensions/FocusMode'
 
@@ -109,14 +110,9 @@ describe('Editor undo history boundaries', () => {
 
     richEditor.commands.insertContent('typed ')
     vi.advanceTimersByTime(200)
-    // autoSave applies disk content to the tab before notifying the editor.
-    tabsStore.saveEditorState(tab.id, { markdown: '# From disk', doc: null })
+    // What autoSave does with content read from disk.
+    loadDocument(tab.id, '# From disk')
     tabsStore.setModified(tab.id, false)
-    window.dispatchEvent(
-      new CustomEvent('gdown:file-reloaded', {
-        detail: { tabId: tab.id, markdown: '# From disk' },
-      }),
-    )
 
     expect(richEditor.can().undo()).toBe(false)
     richEditor.commands.undo()

@@ -8,7 +8,7 @@ import SourceEditor from '../../../components/source/SourceEditor.vue'
 import { useTabsStore } from '../../../stores/tabs'
 import { useEditorModeStore } from '../../../stores/editorMode'
 import { useOutlineStore } from '../../../stores/outline'
-import { captureLiveDocument } from '../../../liveDocument'
+import { captureLiveDocument, loadDocument } from '../../../liveDocument'
 
 interface SourceEditorApi {
   openFind: () => void
@@ -86,12 +86,7 @@ describe('SourceEditor find and outline', () => {
     mountEditor()
     const outline = useOutlineStore()
 
-    tabsStore.saveEditorState(tab.id, { markdown: '# New\n\n## Added' })
-    window.dispatchEvent(
-      new CustomEvent('gdown:file-reloaded', {
-        detail: { tabId: tab.id, markdown: '# New\n\n## Added' },
-      }),
-    )
+    loadDocument(tab.id, '# New\n\n## Added')
     await nextTick()
 
     expect(outline.headings.map((h) => h.text)).toEqual(['New', 'Added'])

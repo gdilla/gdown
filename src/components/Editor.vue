@@ -509,16 +509,18 @@ watch(
   },
 )
 
-// Handle external file reload — push new content into live TipTap editor
-function handleFileReloaded(e: Event) {
-  const { tabId, markdown } = (e as CustomEvent<{ tabId: string; markdown: string }>).detail
+// Handle external file reload — push the tab's new content into live TipTap editor
+function loadReloadedTab(tabId: string): void {
   if (tabId !== renderedTabId || !editor.value) return
   cancelSnapshot()
   const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
   // The reloaded file has outgrown the rich editor: SourceEditor takes over on
   // the next render, and this editor must not convert the document meanwhile.
   if (tab?.sourceOnly) return
-  const fullMarkdown = assembleFrontMatter(tab?.editorState.frontmatter ?? null, markdown)
+  const fullMarkdown = assembleFrontMatter(
+    tab?.editorState.frontmatter ?? null,
+    tab?.editorState.markdown ?? '',
+  )
   const html = markdownToHtml(fullMarkdown, getDocumentDir(tab?.filePath))
   isRestoringContent = true
   try {
@@ -733,8 +735,7 @@ onMounted(() => {
   }
 
   window.addEventListener('gdown:insert-image', handleInsertImage)
-  window.addEventListener('gdown:file-reloaded', handleFileReloaded)
-  unregisterLiveEditor = registerLiveEditor({ capture: flushSnapshot })
+  unregisterLiveEditor = registerLiveEditor({ capture: flushSnapshot, load: loadReloadedTab })
   window.addEventListener('keydown', handleKeydown)
 })
 
@@ -746,7 +747,6 @@ onBeforeUnmount(() => {
 
   if (modeIndicatorTimer) clearTimeout(modeIndicatorTimer)
   window.removeEventListener('gdown:insert-image', handleInsertImage)
-  window.removeEventListener('gdown:file-reloaded', handleFileReloaded)
   unregisterLiveEditor?.()
   window.removeEventListener('keydown', handleKeydown)
 })

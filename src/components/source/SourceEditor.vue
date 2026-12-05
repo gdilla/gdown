@@ -497,13 +497,12 @@ watch(
   },
 )
 
-// Handle external file reload — push new content into live CodeMirror editor
-function handleFileReloaded(e: Event) {
-  const { tabId, markdown } = (e as CustomEvent<{ tabId: string; markdown: string }>).detail
+// Handle external file reload — push the tab's new content into live CodeMirror editor
+function loadReloadedTab(tabId: string): void {
   if (tabId !== renderedTabId) return
   const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
   if (!tab) return
-  const fullContent = assembleFrontMatter(tab.editorState.frontmatter, markdown)
+  const fullContent = assembleFrontMatter(tab.editorState.frontmatter, tab.editorState.markdown)
   restoreContent(tab, fullContent)
   nextTick(() => {
     if (renderedTabId === tabId && tabsStore.activeTabId === tabId) restoreNavigation(tab)
@@ -537,14 +536,12 @@ onMounted(() => {
   }
   refreshOutline()
   window.addEventListener('keydown', handleKeydown)
-  window.addEventListener('gdown:file-reloaded', handleFileReloaded)
-  unregisterLiveEditor = registerLiveEditor({ capture: captureRenderedTab })
+  unregisterLiveEditor = registerLiveEditor({ capture: captureRenderedTab, load: loadReloadedTab })
 })
 
 onBeforeUnmount(() => {
   if (renderedTabId) captureEditorState(renderedTabId)
   window.removeEventListener('keydown', handleKeydown)
-  window.removeEventListener('gdown:file-reloaded', handleFileReloaded)
   unregisterLiveEditor?.()
   // Source offsets are meaningless to the WYSIWYG editor that mounts next.
   if (outlineTimer) clearTimeout(outlineTimer)

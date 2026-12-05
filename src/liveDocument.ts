@@ -7,11 +7,14 @@
  */
 import { useEditorModeStore } from './stores/editorMode'
 import { useTabsStore } from './stores/tabs'
+import { splitDocument } from './utils/frontmatter'
 
 /** What a mounted editor provides. */
 export interface LiveEditor {
   /** Write the editor's content, selection and scroll into its tab's state. */
   capture(): void
+  /** Show this tab's state if the editor holds that tab, as a new floor for Undo. */
+  load(tabId: string): void
 }
 
 let liveEditor: LiveEditor | null = null
@@ -50,4 +53,20 @@ export function toggleEditorMode(): void {
   const tabId = tabsStore.activeTabId
   if (target === 'source' && tabId) tabsStore.saveEditorState(tabId, { doc: null })
   modeStore.setMode(target)
+}
+
+/**
+ * Replace a tab's document with `content` (the whole file, as read from disk)
+ * and show it in the mounted editor. Tab state is written first and is the
+ * editor's only source for both the body and the front matter.
+ */
+export function loadDocument(tabId: string, content: string): void {
+  const tabsStore = useTabsStore()
+  const tab = tabsStore.tabs.find((candidate) => candidate.id === tabId)
+  if (!tab) return
+  tabsStore.saveEditorState(tabId, {
+    ...splitDocument(content, Boolean(tab.sourceOnly)),
+    doc: null,
+  })
+  liveEditor?.load(tabId)
 }

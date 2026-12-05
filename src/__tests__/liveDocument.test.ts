@@ -3,12 +3,18 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Editor as TiptapEditor } from '@tiptap/core'
 import { EditorView } from '@codemirror/view'
+import { undoDepth } from '@codemirror/commands'
 import App from '../App.vue'
 import Editor from '../components/Editor.vue'
 import { useTabsStore } from '../stores/tabs'
 import { useEditorModeStore } from '../stores/editorMode'
 import { useAutoSaveStore } from '../stores/autoSave'
-import { captureLiveDocument, registerLiveEditor, toggleEditorMode } from '../liveDocument'
+import {
+  captureLiveDocument,
+  loadDocument,
+  registerLiveEditor,
+  toggleEditorMode,
+} from '../liveDocument'
 
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
@@ -62,7 +68,7 @@ describe('live document: making tab state current', () => {
 
   it('asks the mounted editor to hand over its content', () => {
     const capture = vi.fn()
-    const unregister = registerLiveEditor({ capture })
+    const unregister = registerLiveEditor({ capture, load: vi.fn() })
 
     expect(captureLiveDocument()).toBe(true)
     expect(capture).toHaveBeenCalledTimes(1)
@@ -73,9 +79,9 @@ describe('live document: making tab state current', () => {
   })
 
   it('keeps the incoming editor registered when the outgoing one unregisters late', () => {
-    const outgoing = registerLiveEditor({ capture: vi.fn() })
+    const outgoing = registerLiveEditor({ capture: vi.fn(), load: vi.fn() })
     const capture = vi.fn()
-    const incoming = registerLiveEditor({ capture })
+    const incoming = registerLiveEditor({ capture, load: vi.fn() })
 
     outgoing()
     expect(captureLiveDocument()).toBe(true)
@@ -165,5 +171,103 @@ describe('live document: switching mode', () => {
       message: 'data.csv is a plain-text file, so it stays in source mode.',
       type: 'warning',
     })
+  })
+})
+
+describe('live document: loading content from disk', () => {
+  let wrapper: VueWrapper | undefined
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  it('writes tab state without an editor mounted', () => {
+    const tabsStore = useTabsStore()
+    const tab = tabsStore.createTab('/tmp/a.md', '# Old')
+    tabsStore.saveEditorState(tab.id, { doc: { type: 'doc' } })
+
+    loadDocument(tab.id, '---\ntitle: Disk\n---\n# New')
+
+    expect(tab.editorState.markdown).toBe('# New')
+    expect(tab.editorState.frontmatter).toBe('title: Disk')
+    expect(tab.editorState.doc).toBeNull()
+  })
+
+  it('tells the mounted editor which tab to load, after tab state is written', () => {
+    const tabsStore = useTabsStore()
+    const tab = tabsStore.createTab('/tmp/a.md', '# Old')
+    const seen: string[] = []
+    const unregister = registerLiveEditor({
+      capture: vi.fn(),
+      load: (tabId) => seen.push(`${tabId}:${tab.editorState.markdown}`),
+    })
+
+    loadDocument(tab.id, '# New')
+    unregister()
+
+    expect(seen).toEqual([`${tab.id}:# New`])
+  })
+
+  it('reloads the rich editor from disk on a conflict, body and front matter, with no undo', async () => {
+    const tabsStore = useTabsStore()
+    const autoSaveStore = useAutoSaveStore()
+    const tab = tabsStore.createTab('/tmp/a.md', '# Mine')
+    wrapper = await mountApp()
+    const richEditor = richEditorOf(wrapper)
+    richEditor.commands.insertContentAt(richEditor.state.doc.content.size, '<p>My edit</p>')
+    expect(tab.isModified).toBe(true)
+
+    autoSaveStore.conflictDialog = {
+      tabId: tab.id,
+      filePath: '/tmp/a.md',
+      diskContent: '---\ntitle: Disk\n---\n# Theirs',
+      modifiedTime: 200,
+    }
+    autoSaveStore.resolveConflict('reload')
+
+    expect(autoSaveStore.conflictDialog).toBeNull()
+    expect(tab.isModified).toBe(false)
+    expect(tab.editorState.markdown).toBe('# Theirs')
+    expect(tab.editorState.frontmatter).toBe('title: Disk')
+    expect(richEditor.getText()).toContain('Theirs')
+    expect(richEditor.getText()).not.toContain('My edit')
+    expect(richEditor.getJSON().content?.[0]?.type).toBe('frontMatter')
+    expect(richEditor.can().undo()).toBe(false)
+
+    // The edit that was pending when the file was reloaded is not written back.
+    captureLiveDocument()
+    expect(tab.editorState.markdown).toBe('# Theirs')
+    expect(tab.isModified).toBe(false)
+  })
+
+  it('reloads the source editor from disk on a conflict, body and front matter, with no undo', async () => {
+    const tabsStore = useTabsStore()
+    const autoSaveStore = useAutoSaveStore()
+    const tab = tabsStore.createTab('/tmp/a.md', '# Mine')
+    wrapper = await mountApp()
+    toggleEditorMode()
+    const view = await sourceViewOf(wrapper)
+    view.dispatch({ changes: { from: view.state.doc.length, insert: '\nMy edit' } })
+    expect(tab.isModified).toBe(true)
+
+    autoSaveStore.conflictDialog = {
+      tabId: tab.id,
+      filePath: '/tmp/a.md',
+      diskContent: '---\ntitle: Disk\n---\n# Theirs',
+      modifiedTime: 200,
+    }
+    autoSaveStore.resolveConflict('reload')
+
+    expect(tab.isModified).toBe(false)
+    expect(view.state.doc.toString()).toBe('---\ntitle: Disk\n---\n# Theirs')
+    expect(undoDepth(view.state)).toBe(0)
+    expect(tab.editorState.markdown).toBe('# Theirs')
+    expect(tab.editorState.frontmatter).toBe('title: Disk')
   })
 })
