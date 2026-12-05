@@ -4,6 +4,7 @@ import { useOutlineStore } from '../../stores/outline'
 import { useTabsStore } from '../../stores/tabs'
 import { useAutoSaveStore } from '../../stores/autoSave'
 import * as converter from '../../utils/markdownConverter'
+import * as clipboardUtils from '../../utils/clipboardUtils'
 import { MAX_RICH_CHARS } from '../../utils/documentLimits'
 
 describe('useOutlineStore', () => {
@@ -112,6 +113,15 @@ describe('useOutlineStore', () => {
   })
 
   describe('updateFromMarkdown', () => {
+    // The rich editor loads `$$ … $$` as one math block; so must the outline.
+    it('does not count a # line inside a math block as a heading', () => {
+      const store = useOutlineStore()
+
+      store.updateFromMarkdown('# Real\n\n$$\n# not a heading\n$$\n\n## Also real\n')
+
+      expect(store.headings.map((heading) => heading.text)).toEqual(['Real', 'Also real'])
+    })
+
     it('extracts headings from markdown text', () => {
       const store = useOutlineStore()
 
@@ -333,6 +343,21 @@ Some paragraph.
       outlineStore.updateFromMarkdown(markdown)
       return outlineStore
     }
+
+    it('keeps a # line inside a math block in its section', () => {
+      const store = setupWithMarkdown('# One\n\n$$\n# x\n$$\n\nAfter.\n\n# Two\n')
+
+      expect(store.getSectionContent(0)!.markdown).toBe('# One\n\n$$\n# x\n$$\n\nAfter.')
+    })
+
+    // The serializer escaped these on purpose: they are text, not syntax.
+    it('renders escaped markdown as the text it is, not as a heading or list', () => {
+      const store = setupWithMarkdown('# Title\n\n\\# not a heading\n\n\\- not a list\n')
+
+      const { html } = store.getSectionContent(0)!
+      expect(html).toContain('<p># not a heading</p>')
+      expect(html).toContain('<p>- not a list</p>')
+    })
 
     it('extracts section content between same-level headings', () => {
       const md = `# Title\n\nFirst paragraph.\n\n## Section One\n\nContent of section one.\n\n## Section Two\n\nContent of section two.`
@@ -581,6 +606,50 @@ Some paragraph.
       await expect(outline.copyWholeDocument('richtext')).resolves.toBe(false)
       expect(toHtml).not.toHaveBeenCalled()
       toHtml.mockRestore()
+    })
+
+    it('renders the document it copies as rich text without un-escaping it first', async () => {
+      vi.stubGlobal('ClipboardItem', class {})
+      useTabsStore().createTab('/tmp/note.md', '\\# not a heading\n')
+      const toHtml = vi.spyOn(converter, 'markdownToHtml')
+
+      await expect(useOutlineStore().copyWholeDocument('richtext')).resolves.toBe(true)
+
+      expect(toHtml.mock.results[0]!.value).toBe('<p># not a heading</p>\n')
+      toHtml.mockRestore()
+      vi.unstubAllGlobals()
+    })
+
+    // The clipboard is pasted into other apps (mail, web editors): an asset URL
+    // would not load there and would give away the user's folder names.
+    it('copies image paths as written, never as local asset URLs', async () => {
+      const md = '# Title\n\n![pic](assets/my%20pic.png)\n\n![abs](/srv/shared/a.png)\n'
+      useTabsStore().createTab('/Users/me/notes/doc.md', md)
+      const outline = useOutlineStore()
+      outline.updateFromMarkdown(md)
+      const copy = vi.spyOn(clipboardUtils, 'copyAsRichText').mockResolvedValue()
+
+      await expect(outline.copySection(0, 'richtext')).resolves.toBe(true)
+      await expect(outline.copyWholeDocument('richtext')).resolves.toBe(true)
+
+      expect(copy).toHaveBeenCalledTimes(2)
+      for (const [html] of copy.mock.calls) {
+        expect(html).toContain('src="assets/my%20pic.png"')
+        expect(html).toContain('src="/srv/shared/a.png"')
+        expect(html).not.toContain('asset://')
+        expect(html).not.toContain('data-original-src')
+        expect(html).not.toMatch(/Users(\/|%2F)me/i)
+      }
+      copy.mockRestore()
+    })
+
+    // An escaped backslash is one backslash, not an escape for what follows.
+    it('removes each escape once when copying markdown', async () => {
+      useTabsStore().createTab('/tmp/note.md', 'a \\\\# b')
+
+      await expect(useOutlineStore().copyWholeDocument('markdown')).resolves.toBe(true)
+
+      expect(clipboard.writeText).toHaveBeenCalledWith('a \\# b')
     })
 
     it('still cleans up Turndown escapes when copying a markdown document', async () => {

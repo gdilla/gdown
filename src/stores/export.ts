@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useTabsStore } from './tabs'
 import { useExportSettingsStore } from './exportSettings'
 import { getExportConfig } from '../services/export'
-import { assembleFullMarkdown } from '../utils/copyMarkdown'
+import { assembleFrontMatter } from '../utils/frontmatter'
 import { flushLiveEditorState } from '../utils/flushEditorState'
 import type { ExportConfig, ExportFormat } from '../types/export'
 
@@ -396,7 +396,7 @@ export const useExportStore = defineStore('export', () => {
       statusMessage.value = 'Document is empty — nothing to export.'
       return false
     }
-    const markdown = assembleFullMarkdown(bodyMarkdown, activeTab.editorState.frontmatter)
+    const markdown = assembleFrontMatter(activeTab.editorState.frontmatter, bodyMarkdown)
 
     const formatId = selectedFormatId.value as ExportFormat
     const formatLabel = selectedFormat.value?.label ?? formatId

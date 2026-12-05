@@ -204,14 +204,13 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useEditorModeStore } from '../stores/editorMode'
-import { useAutoSaveStore } from '../stores/autoSave'
+import { serializeTabToFile, useAutoSaveStore } from '../stores/autoSave'
 import { useTabsStore } from '../stores/tabs'
 import { useWordCountStore } from '../stores/wordCount'
 import { useSidebarStore } from '../stores/sidebar'
 import { useOutlineStore } from '../stores/outline'
 import { useEditorSettingsStore } from '../stores/editorSettings'
 import { usePreferencesStore } from '../stores/preferences'
-import { assembleFullMarkdown } from '../utils/copyMarkdown'
 import { flushLiveEditorState } from '../utils/flushEditorState'
 
 const editorModeStore = useEditorModeStore()
@@ -254,8 +253,7 @@ async function copyMarkdown() {
   flushLiveEditorState()
   const tab = tabsStore.activeTab
   if (!tab) return
-  const full = assembleFullMarkdown(tab.editorState.markdown, tab.editorState.frontmatter)
-  await navigator.clipboard.writeText(full)
+  await navigator.clipboard.writeText(serializeTabToFile(tab))
   mdCopied.value = true
   if (mdCopyTimer) clearTimeout(mdCopyTimer)
   mdCopyTimer = setTimeout(() => {

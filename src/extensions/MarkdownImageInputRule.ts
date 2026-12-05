@@ -50,8 +50,7 @@ export function markdownImageInputRule(imageType: NodeType): InputRule {
       if (!src) return
 
       // Resolve relative paths to asset URLs for webview display
-      const docDir = getActiveDocDir()
-      const resolvedSrc = docDir ? resolveRelativeSrc(src, docDir) : src
+      const resolvedSrc = resolveRelativeSrc(src, getActiveDocDir())
 
       const attrs: Record<string, string | null> = {
         src: resolvedSrc,
