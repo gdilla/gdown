@@ -23,8 +23,10 @@ export const useMyStore = defineStore('myStore', () => {
 - Every behavior-changing store should have focused tests in
   `src/__tests__/stores/`.
 - Test with `createPinia()` + `setActivePinia()` in `beforeEach`
-- Mock Tauri APIs (`@tauri-apps/api/core` invoke) in setup.ts
-- Mock Tauri APIs for store unit tests; direct command behavior belongs to Rust
+- Stores call the backend through `src/backend.ts`, never `invoke` directly.
+- In store tests, stand in for the backend with `installFakeBackend()` from
+  `src/__tests__/helpers/fakeBackend.ts` (in `beforeEach`); it replaces the `''`-for-everything `invoke`
+  mock from setup.ts with an in-memory disk and session. Direct command behavior belongs to Rust
   or IPC integration coverage.
 
 ## Existing Stores

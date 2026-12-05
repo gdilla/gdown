@@ -28,7 +28,8 @@ src-tauri/
 2. Annotate with `#[tauri::command]`
 3. Register in `lib.rs` via `.invoke_handler(tauri::generate_handler![...])`
 4. Add any needed permissions in `tauri.conf.json` capabilities
-5. Call from frontend: `import { invoke } from '@tauri-apps/api/core'`
+5. Call from frontend: add one typed function for it to `src/backend.ts` (the only file that imports `invoke`)
+   and, if tests need it, a handler in `src/__tests__/helpers/fakeBackend.ts`
 
 ## Conventions
 - Use `Result<T, String>` for command return types (Tauri serializes errors as strings)

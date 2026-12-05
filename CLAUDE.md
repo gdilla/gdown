@@ -79,6 +79,7 @@ A PR is ready when:
 Leaf/
 ├── src/
 │   ├── App.vue               — Root; keyboard shortcuts, Tauri event listeners, v-if Editor/SourceEditor
+│   ├── backend.ts            — The Rust backend: one typed function per Tauri command, plus errorMessage()
 │   ├── liveDocument.ts       — Owner of the editor ↔ tab-state handoff (capture, mode switch, reload)
 │   ├── __tests__/            — Vitest tests (mirrors src/ structure)
 │   ├── components/
@@ -308,5 +309,14 @@ Exported HTML copies only `.gdown-editor` rules, so content tokens also get ligh
   configured" — do not add heuristics for which flags choose an engine (two review rounds each found
   one the heuristic missed). `printDocument()` first asks the `print_supported` command, because before macOS 11 the
   webview's print command does nothing without reporting it.
+- **DO NOT** import `invoke` outside `src/backend.ts` (ESLint rejects it). A new command gets one function
+  there that owns its name, argument keys and return type, checked against the Rust signature;
+  `src/__tests__/backend.test.ts` fails if the name is not registered in `lib.rs`. Turn a caught backend
+  error into text with `errorMessage()` from the same module.
+- **Tests reach the backend through `installFakeBackend()`** (`src/__tests__/helpers/fakeBackend.ts`): an
+  in-memory disk, session and clock behind the mocked `invoke`, with `fail`, `respond`, `hold`,
+  `changeOnDisk` and `calls`. Do not write a per-test `if (command === …)` switch or a
+  `mockResolvedValueOnce` chain that depends on call order. Without the helper the global mock still
+  resolves `''` for any command, typos included.
 - **Test files use `.test.ts`** extension (not `.spec.ts`). Tests live in `src/__tests__/` mirroring `src/` structure.
 - **Worktree pnpm setup:** `pnpm-workspace.yaml` intentionally denies esbuild build scripts. Do not symlink binaries, approve dependency scripts ad hoc, or bypass hooks with `--no-verify`. Report missing build outputs as a setup/config failure and handle policy changes separately.
