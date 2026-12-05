@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
-import type { Editor as TiptapEditor } from '@tiptap/core'
+import type { Editor as TiptapEditor, JSONContent } from '@tiptap/core'
 import Editor from '../../components/Editor.vue'
 import { useTabsStore } from '../../stores/tabs'
 import { serializeTabToFile } from '../../stores/autoSave'
@@ -329,6 +329,196 @@ describe('WYSIWYG markdown round-trip', () => {
       wrapper = undefined
     }
     const source = 'Before.\n\n```notmermaidx\ngraph TD\n```\n'
+    expect(await roundTrip(source)).toBe(source)
+  })
+
+  /** Open `markdown` as a file in a freshly mounted editor; returns the loaded document. */
+  async function loadFile(markdown: string) {
+    wrapper?.unmount()
+    setActivePinia(createPinia())
+    useTabsStore().createTab(DOC_PATH, markdown)
+    return (await mountEditor()).getJSON().content
+  }
+
+  /** Put `content` in the editor, save it, and return the file with the document it reloads as. */
+  async function saveAndReload(content: JSONContent[]) {
+    setActivePinia(createPinia())
+    const tab = useTabsStore().createTab(DOC_PATH, '')
+    const editor = await mountEditor()
+    editor.commands.setContent({ type: 'doc', content })
+    vi.advanceTimersByTime(200)
+    const before = editor.getJSON().content
+    const saved = serializeTabToFile(tab)
+    return { saved, before, after: await loadFile(saved) }
+  }
+
+  type MarkJSON = NonNullable<JSONContent['marks']>[number]
+  const text = (value: string, ...marks: Array<string | MarkJSON>): JSONContent => ({
+    type: 'text',
+    text: value,
+    ...(marks.length && {
+      marks: marks.map((mark) => (typeof mark === 'string' ? { type: mark } : mark)),
+    }),
+  })
+  const para = (...content: JSONContent[]): JSONContent => ({ type: 'paragraph', content })
+  const LINK = { type: 'link', attrs: { href: 'https://e.com/a' } }
+
+  it('keeps highlight, superscript and subscript applied in WYSIWYG after save and reload', async () => {
+    setActivePinia(createPinia())
+    const tab = useTabsStore().createTab(DOC_PATH, '')
+    const editor = await mountEditor()
+    editor.commands.setContent('<p>note E=mc2 and H2O</p>')
+    // "note" is 1–5, the "2" of mc2 is 10–11, the "2" of H2O is 17–18
+    editor.chain().setTextSelection({ from: 1, to: 5 }).toggleHighlight().run()
+    editor.chain().setTextSelection({ from: 10, to: 11 }).toggleSuperscript().run()
+    editor.chain().setTextSelection({ from: 17, to: 18 }).toggleSubscript().run()
+    vi.advanceTimersByTime(200)
+    const applied = [
+      para(
+        text('note', 'highlight'),
+        text(' E=mc'),
+        text('2', 'superscript'),
+        text(' and H'),
+        text('2', 'subscript'),
+        text('O'),
+      ),
+    ]
+    expect(editor.getJSON().content).toEqual(applied)
+
+    const saved = serializeTabToFile(tab)
+    expect(saved).toBe('<mark>note</mark> E=mc<sup>2</sup> and H<sub>2</sub>O\n')
+    expect(await loadFile(saved)).toEqual(applied)
+  })
+
+  const MARK_CASES: Array<[string, JSONContent[]]> = [
+    ['angle brackets and ampersands', [text('a < b > c & d &amp; <b>x</b> <', 'highlight')]],
+    [
+      'a literal closing tag',
+      [text('a </mark> b <mark> c', 'highlight'), text('</sup> x', 'superscript')],
+    ],
+    ['backticks', [text('a ` b `` c `d`', 'highlight'), text('`', 'subscript')]],
+    ['emphasis characters', [text('*a* **b** _c_ ~~d~~ 2 * 3 x_y \\*', 'highlight')]],
+    ['brackets, dollars and bangs', [text('[a] [b](c) ![d](e) $x$ $5 [^1] !', 'highlight')]],
+    [
+      'the old delimiters',
+      [text('==a== ^b^ ~c~', 'highlight'), text('^', 'superscript'), text('~', 'subscript')],
+    ],
+    ['a URL and an email', [text('https://e.com/a me@e.com', 'highlight')]],
+    ['line-start syntax', [text('# a', 'highlight')]],
+    ['a list marker', [text('- a', 'highlight')]],
+    ['a number marker', [text('1. a', 'superscript')]],
+    ['a quote marker', [text('> a', 'subscript')]],
+    [
+      'a leading hard break',
+      [{ type: 'hardBreak', marks: [{ type: 'highlight' }] }, text('b', 'highlight')],
+    ],
+    ['a pipe', [text('a | b', 'highlight')]],
+    [
+      'a hard break',
+      [
+        text('a', 'highlight'),
+        { type: 'hardBreak', marks: [{ type: 'highlight' }] },
+        text('b', 'highlight'),
+      ],
+    ],
+    [
+      'bold, italic and strike',
+      [
+        text('a', 'highlight', 'bold', 'italic', 'strike'),
+        text(' b ', 'bold'),
+        text('c', 'bold', 'highlight'),
+      ],
+    ],
+    ['underline', [text('a', 'underline', 'highlight'), text('b', 'underline')]],
+    [
+      'a link',
+      [text('a', LINK, 'highlight'), text('b', 'highlight'), text('c', LINK, 'superscript')],
+    ],
+    ['a bare URL link', [text('https://e.com/a', LINK, 'highlight')]],
+    ['code next to marks', [text('a', 'highlight'), text('b', 'code'), text('c', 'subscript')]],
+    [
+      'superscript in subscript in highlight',
+      [
+        text('a', 'highlight'),
+        text('b', 'highlight', 'subscript'),
+        text('c', 'highlight', 'subscript', 'superscript'),
+      ],
+    ],
+    [
+      'adjacent marks',
+      [
+        text('a', 'superscript'),
+        text('b', 'subscript'),
+        text('c', 'highlight'),
+        text('d', 'superscript'),
+      ],
+    ],
+    [
+      'inline math',
+      [
+        text('a ', 'highlight'),
+        { type: 'mathInline', attrs: { latex: 'x^2' }, marks: [{ type: 'highlight' }] },
+      ],
+    ],
+  ]
+
+  it.each(MARK_CASES)('reloads marked text with %s as the same document', async (_name, inline) => {
+    const { before, after } = await saveAndReload([para(...inline)])
+    expect(after).toEqual(before)
+  })
+
+  it('reloads marks in headings, lists, quotes and table cells as the same document', async () => {
+    const marked = () =>
+      para(text('a', 'highlight'), text(' b '), text('2', 'superscript'), text('3', 'subscript'))
+    const cell = (type: string) => ({ type, content: [marked()] })
+    const { saved, before, after } = await saveAndReload([
+      { type: 'heading', attrs: { level: 2 }, content: marked().content },
+      { type: 'bulletList', content: [{ type: 'listItem', content: [marked()] }] },
+      { type: 'blockquote', content: [marked()] },
+      {
+        type: 'table',
+        content: [
+          { type: 'tableRow', content: [cell('tableHeader'), cell('tableHeader')] },
+          { type: 'tableRow', content: [cell('tableCell'), cell('tableCell')] },
+        ],
+      },
+    ])
+    const line = '<mark>a</mark> b <sup>2</sup><sub>3</sub>'
+    expect(saved).toBe(
+      `## ${line}\n\n- ${line}\n\n> ${line}\n\n| ${line} | ${line} |\n| --- | --- |\n| ${line} | ${line} |\n`,
+    )
+    expect(after).toEqual(before)
+  })
+
+  // What the editor cannot hold is respelled on save: it nests marks in one
+  // fixed order (bold, italic and links outside a highlight), its code mark
+  // excludes every other mark, and Turndown moves a mark's edge spaces outside it.
+  it.each([
+    ['<mark>a **b** c</mark>', '<mark>a</mark> **<mark>b</mark>** <mark>c</mark>'],
+    ['<mark>*a*</mark>', '*<mark>a</mark>*'],
+    ['<mark>[a](https://e.com/a)</mark>', '[<mark>a</mark>](https://e.com/a)'],
+    ['<sub><mark>a</mark></sub>', '<mark><sub>a</sub></mark>'],
+    ['<mark>`a`</mark>', '`a`'],
+    ['a<mark> b </mark>c', 'a <mark>b</mark> c'],
+  ])('saves %s as %s', async (source, saved) => {
+    expect(await roundTrip(`${source}\n`)).toBe(`${saved}\n`)
+  })
+
+  // No parser rule reads `==x==`, `^x^` or `~x~`: prose and code notes use
+  // these characters far too often. They stay text and are saved as written.
+  it.each([
+    'x^2+y^2 = z^2',
+    'H~2~O',
+    'if a==b and c==d',
+    'cite[^1][^2] end',
+    'path /home/~user/~other here',
+    '==not a highlight==',
+    '~~strike~~',
+  ])('keeps %s as plain text, saved byte-for-byte', async (line) => {
+    const source = `${line}\n`
+    expect(JSON.stringify(await loadFile(source))).not.toMatch(
+      /"type":"(highlight|subscript|superscript)"/,
+    )
     expect(await roundTrip(source)).toBe(source)
   })
 

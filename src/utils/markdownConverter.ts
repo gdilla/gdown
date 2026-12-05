@@ -775,11 +775,11 @@ turndown.addRule('strikethrough', {
   },
 })
 
-// Highlight/mark
+// Highlight/mark, as inline HTML like underline: markdown-it has no `==` syntax
 turndown.addRule('highlight', {
   filter: ['mark'],
   replacement(content: string) {
-    return `==${content}==`
+    return `<mark>${content}</mark>`
   },
 })
 
@@ -795,7 +795,7 @@ turndown.addRule('underline', {
 turndown.addRule('subscript', {
   filter: ['sub'],
   replacement(content: string) {
-    return `~${content}~`
+    return `<sub>${content}</sub>`
   },
 })
 
@@ -803,7 +803,7 @@ turndown.addRule('subscript', {
 turndown.addRule('superscript', {
   filter: ['sup'],
   replacement(content: string) {
-    return `^${content}^`
+    return `<sup>${content}</sup>`
   },
 })
 
