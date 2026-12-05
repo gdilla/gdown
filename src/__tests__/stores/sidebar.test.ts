@@ -2,14 +2,17 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSidebarStore } from '../../stores/sidebar'
 import { invoke } from '@tauri-apps/api/core'
-import type { FileNode } from '../../types/filetree'
+import { installFakeBackend } from '../helpers/fakeBackend'
 
 const mockedInvoke = vi.mocked(invoke)
 
 describe('useSidebarStore', () => {
+  let backend: ReturnType<typeof installFakeBackend>
+
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
+    backend = installFakeBackend()
   })
 
   it('defaults to not visible with no root path', () => {
@@ -177,18 +180,15 @@ describe('useSidebarStore', () => {
 
     it('cancels a pending folder load', async () => {
       const store = useSidebarStore()
-      let resolveLoad: (children: FileNode[]) => void = () => undefined
-      const pendingLoad = new Promise<FileNode[]>((resolve) => {
-        resolveLoad = resolve
-      })
-      mockedInvoke.mockReturnValueOnce(pendingLoad)
+      backend.changeOnDisk('/project/a.md', '')
+      const resolveLoad = backend.hold('read_directory_shallow')
 
       const opening = store.openFolder('/project')
       expect(store.loading).toBe(true)
 
       store.closeFolder()
       expect(store.loading).toBe(false)
-      resolveLoad([])
+      resolveLoad()
       await opening
 
       expect(store.fileTree).toBeNull()
@@ -237,9 +237,7 @@ describe('useSidebarStore', () => {
       }
       store.fileTree = root
       store.rootPath = '/project'
-      mockedInvoke.mockResolvedValueOnce([
-        { name: 'main.md', path: '/project/src/main.md', is_dir: false },
-      ])
+      backend.changeOnDisk('/project/src/main.md', '')
 
       const loading = store.loadDirectoryChildren('/project/src')
       expect(store.isDirectoryLoading('/project/src')).toBe(true)
@@ -263,7 +261,7 @@ describe('useSidebarStore', () => {
         is_dir: true,
         children: [{ name: 'src', path: '/project/src', is_dir: true, children: null }],
       }
-      mockedInvoke.mockRejectedValueOnce('Permission denied')
+      backend.fail('read_directory_shallow', 'Permission denied')
 
       await store.loadDirectoryChildren('/project/src')
 
@@ -273,17 +271,13 @@ describe('useSidebarStore', () => {
 
     it('ignores a late folder response after a newer folder opens', async () => {
       const store = useSidebarStore()
-      let resolveFirst: (children: FileNode[]) => void = () => undefined
-      const firstResponse = new Promise<FileNode[]>((resolve) => {
-        resolveFirst = resolve
-      })
-      mockedInvoke
-        .mockReturnValueOnce(firstResponse)
-        .mockResolvedValueOnce([{ name: 'new.md', path: '/new/new.md', is_dir: false }])
+      backend.changeOnDisk('/old/old.md', '')
+      backend.changeOnDisk('/new/new.md', '')
+      const resolveFirst = backend.hold('read_directory_shallow')
 
       const firstOpen = store.openFolder('/old')
       const secondOpen = store.openFolder('/new')
-      resolveFirst([{ name: 'old.md', path: '/old/old.md', is_dir: false }])
+      resolveFirst()
       await Promise.all([firstOpen, secondOpen])
 
       expect(store.rootPath).toBe('/new')
