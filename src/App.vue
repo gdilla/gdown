@@ -68,8 +68,9 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue'
-import { listen, emit, type UnlistenFn } from '@tauri-apps/api/event'
+import { emit, type UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
+import { dispatchShortcut, listenForActions, type AppAction } from './appActions'
 import TabBar from './components/tabs/TabBar.vue'
 import Editor from './components/Editor.vue'
 import ImageViewer from './components/ImageViewer.vue'
@@ -291,29 +292,196 @@ function handleOutlineNavigate(heading: OutlineHeading) {
   }
 }
 
-// Store unlisten functions for cleanup
-let unlistenNewFile: UnlistenFn | null = null
-let unlistenOpenFile: UnlistenFn | null = null
-let unlistenOpenFolder: UnlistenFn | null = null
-let unlistenSaveFile: UnlistenFn | null = null
-let unlistenToggleSidebar: UnlistenFn | null = null
-let unlistenClearRecent: UnlistenFn | null = null
-let unlistenFileOpenRequest: UnlistenFn | null = null
-let unlistenOpenFiles: UnlistenFn | null = null
-let unlistenToggleSourceMode: UnlistenFn | null = null
-let unlistenSaveAs: UnlistenFn | null = null
-let unlistenToggleOutline: UnlistenFn | null = null
-let unlistenToggleFocusMode: UnlistenFn | null = null
-let unlistenOpenPreferences: UnlistenFn | null = null
-let unlistenExport: UnlistenFn | null = null
-let unlistenCloseTab: UnlistenFn | null = null
-let unlistenNextTab: UnlistenFn | null = null
-let unlistenPrevTab: UnlistenFn | null = null
-let unlistenExportHtml: UnlistenFn | null = null
-let unlistenCopyRichText: UnlistenFn | null = null
-let unlistenPrintPdf: UnlistenFn | null = null
-let unlistenOpenByPath: UnlistenFn | null = null
-let unlistenExitRequested: UnlistenFn | null = null
+/** Cmd+F / Cmd+H. Source mode uses CodeMirror's own panel, which always includes the replace field. */
+function openFind(withReplace: boolean): void {
+  if (editorModeStore.mode === 'source') sourceEditorRef.value?.openFind()
+  else findReplaceStore.open(withReplace)
+}
+
+const CMD = { meta: true, shift: false } as const
+const CMD_SHIFT = { meta: true, shift: true } as const
+const NO_MODIFIERS = { meta: false, ctrl: false, alt: false, shift: false } as const
+
+/**
+ * Every app-level action: what it does, the Tauri event that triggers it (a
+ * native menu item unless noted), and its keyboard shortcuts. Both routes are
+ * blocked by `appActionsBlocked()` unless the row says `evenWhenBlocked`.
+ *
+ * Cmd+/ has no shortcut here on purpose: the key is handled by Editor.vue
+ * (wysiwyg→source) and source/SourceEditor.vue (source→wysiwyg) to avoid
+ * double-fire content loss. Only the native menu item is handled here.
+ */
+const appActions: AppAction[] = [
+  // File > New
+  { event: 'menu-new-file', shortcuts: [{ key: 'n', ...CMD }], run: () => tabsStore.createTab() },
+  // File > Open — show native file picker dialog
+  {
+    event: 'menu-open-file',
+    shortcuts: [{ key: 'o', ...CMD }],
+    run: () => tabsStore.openFileDialog(),
+  },
+  // File > Open Folder
+  {
+    event: 'menu-open-folder',
+    shortcuts: [{ key: 'o', ...CMD_SHIFT }],
+    run: () => sidebarStore.openFolderDialog(),
+  },
+  // File > Open by Path (macOS Finder "Go to Folder" shortcut)
+  {
+    event: 'menu-open-by-path',
+    shortcuts: [{ key: 'g', ...CMD_SHIFT }],
+    run: () => window.dispatchEvent(new CustomEvent('gdown:quick-open')),
+  },
+  // File > Save — save active tab to disk
+  {
+    event: 'menu-save-file',
+    shortcuts: [{ key: 's', ...CMD }],
+    run: () => autoSaveStore.saveNow(),
+  },
+  // File > Save As — always prompt for location
+  {
+    event: 'menu-save-as',
+    shortcuts: [{ key: 's', ...CMD_SHIFT }],
+    run: () => autoSaveStore.saveActiveTabAs(),
+  },
+  // View > Toggle Sidebar (Cmd+\, or Cmd+Shift+L as in Typora)
+  {
+    event: 'menu-toggle-sidebar',
+    shortcuts: [
+      { key: '\\', meta: true },
+      { key: 'l', ...CMD_SHIFT },
+    ],
+    run: () => sidebarStore.toggleSidebar(),
+  },
+  // View > Toggle Source Mode (Cmd+/, menu only — see above)
+  {
+    event: 'menu-toggle-source-mode',
+    run: () => {
+      if (editorModeStore.isWysiwyg) {
+        window.dispatchEvent(new CustomEvent('gdown:toggle-mode'))
+      } else {
+        editorModeStore.setMode('wysiwyg')
+      }
+    },
+  },
+  // View > Toggle Outline Panel
+  {
+    event: 'menu-toggle-outline',
+    shortcuts: [{ key: '1', ...CMD_SHIFT }],
+    run: () => outlineStore.toggleOutline(),
+  },
+  // View > Focus Mode — dim all blocks except active
+  {
+    event: 'menu-toggle-focus-mode',
+    shortcuts: [{ key: 'F8', ...NO_MODIFIERS }],
+    run: () => focusModeStore.toggle(),
+  },
+  // View > Typewriter Mode — keep cursor vertically centered
+  {
+    event: 'menu-toggle-typewriter-mode',
+    shortcuts: [{ key: 'F9', ...NO_MODIFIERS }],
+    run: () => typewriterModeStore.toggle(),
+  },
+  // App > Preferences
+  {
+    event: 'menu-open-preferences',
+    shortcuts: [{ key: ',', ...CMD }],
+    run: () => preferencesStore.open(),
+  },
+  // File > Export — open export dialog
+  {
+    event: 'menu-export',
+    shortcuts: [{ key: 'e', ...CMD_SHIFT }],
+    run: () => exportStore.openDialog(),
+  },
+  // File > Close Tab (overrides default close window)
+  {
+    event: 'menu-close-tab',
+    shortcuts: [{ key: 'w', ...CMD }],
+    run: () => {
+      if (tabsStore.activeTab) {
+        void tabsStore.closeTab(tabsStore.activeTab.id)
+      }
+    },
+  },
+  // View > Next Tab (Cmd+Shift+], or Ctrl+Tab)
+  {
+    event: 'menu-next-tab',
+    shortcuts: [
+      { key: ']', ...CMD_SHIFT },
+      { key: 'Tab', ctrl: true, shift: false },
+    ],
+    run: () => tabsStore.nextTab(),
+  },
+  // View > Previous Tab (Cmd+Shift+[, or Ctrl+Shift+Tab)
+  {
+    event: 'menu-prev-tab',
+    shortcuts: [
+      { key: '[', ...CMD_SHIFT },
+      { key: 'Tab', ctrl: true, shift: true },
+    ],
+    run: () => tabsStore.previousTab(),
+  },
+  // File > Export as HTML (Cmd+Shift+H, menu only)
+  {
+    event: 'menu-export-html',
+    run: () => {
+      const editor = richEditorFor('Export as HTML', ' File > Export… can make HTML from it.')
+      if (!editor) return
+      const tab = tabsStore.activeTab
+      const title = tab?.title?.replace(/\.[^.]+$/, '') ?? 'Untitled'
+      const fileName = `${title}.html`
+      publishStore.exportHtml(() => editor.getHTML(), title, fileName)
+    },
+  },
+  // Edit > Copy as Rich Text (Cmd+Shift+C, menu only)
+  {
+    event: 'menu-copy-rich-text',
+    run: () => {
+      const editor = richEditorFor('Copy as Rich Text')
+      if (!editor) return
+      const tab = tabsStore.activeTab
+      const title = tab?.title?.replace(/\.[^.]+$/, '') ?? 'Untitled'
+      publishStore.copyRichText(() => editor.getHTML(), title)
+    },
+  },
+  // File > Print / Export PDF (Cmd+P, menu only)
+  { event: 'menu-print-pdf', run: () => void printActiveDocument() },
+  // Clear recent files
+  { event: 'menu-clear-recent', run: () => recentFilesStore.clearAll() },
+  // Themes menu
+  {
+    event: 'menu-set-theme',
+    run: (payload) => {
+      preferencesStore.theme = payload as import('./stores/preferences').ThemeMode
+    },
+  },
+  // Native window close and application quit are held by Rust until the
+  // frontend resolves every dirty tab. Not blocked: it guards re-entry itself.
+  { event: 'app-exit-requested', evenWhenBlocked: true, run: () => void handleExitRequested() },
+  // Files opened via macOS Open With, double-click, or dock drag (fired by
+  // RunEvent::Opened). Not blocked: they are queued until the block clears.
+  {
+    event: 'open-files',
+    evenWhenBlocked: true,
+    run: (payload) => {
+      if (Array.isArray(payload)) openOrQueueFiles(payload as string[])
+    },
+  },
+  // Cmd+1..9: Switch to tab by index
+  ...Array.from({ length: 9 }, (_, index) => ({
+    shortcuts: [{ key: String(index + 1), ...CMD, ctrl: false, alt: false }],
+    run: () => {
+      const tab = tabsStore.tabs[index]
+      if (tab) tabsStore.setActiveTab(tab.id)
+    },
+  })),
+  // Cmd+F: Find / Cmd+H: Find and Replace (Typora shortcuts)
+  { shortcuts: [{ key: 'f', ...CMD }], run: () => openFind(false) },
+  { shortcuts: [{ key: 'h', ...CMD }], run: () => openFind(true) },
+]
+
+let unlistenAppActions: UnlistenFn | null = null
 
 /** Handle keyboard shortcuts */
 function handleKeydown(e: KeyboardEvent) {
@@ -324,162 +492,7 @@ function handleKeydown(e: KeyboardEvent) {
     }
     return
   }
-  if (exitInProgress) return
-
-  // Cmd+,: Open Preferences (macOS standard shortcut)
-  if (e.metaKey && !e.shiftKey && e.key === ',') {
-    e.preventDefault()
-    preferencesStore.open()
-    return
-  }
-
-  // Let preference controls own keyboard input while their window is open.
-  if (preferencesStore.visible) return
-
-  // Cmd+N: New file (Typora shortcut)
-  if (e.metaKey && !e.shiftKey && (e.key === 'n' || e.key === 'N')) {
-    e.preventDefault()
-    tabsStore.createTab()
-    return
-  }
-
-  // Cmd+O: Open file dialog (Typora shortcut)
-  if (e.metaKey && !e.shiftKey && (e.key === 'o' || e.key === 'O')) {
-    e.preventDefault()
-    tabsStore.openFileDialog()
-    return
-  }
-
-  // Cmd+Shift+O: Open folder dialog
-  if (e.metaKey && e.shiftKey && (e.key === 'o' || e.key === 'O')) {
-    e.preventDefault()
-    sidebarStore.openFolderDialog()
-    return
-  }
-
-  // Cmd+Shift+G: Open by path (macOS Finder "Go to Folder" shortcut)
-  if (e.metaKey && e.shiftKey && (e.key === 'g' || e.key === 'G')) {
-    e.preventDefault()
-    window.dispatchEvent(new CustomEvent('gdown:quick-open'))
-    return
-  }
-
-  // Cmd+\: Toggle sidebar visibility (Typora shortcut)
-  if (e.metaKey && e.key === '\\') {
-    e.preventDefault()
-    sidebarStore.toggleSidebar()
-    return
-  }
-
-  // Cmd+Shift+L: Toggle sidebar (alternative Typora shortcut)
-  if (e.metaKey && e.shiftKey && (e.key === 'l' || e.key === 'L')) {
-    e.preventDefault()
-    sidebarStore.toggleSidebar()
-    return
-  }
-
-  // Cmd+Shift+E: Export (Typora shortcut)
-  if (e.metaKey && e.shiftKey && (e.key === 'e' || e.key === 'E')) {
-    e.preventDefault()
-    exportStore.openDialog()
-    return
-  }
-
-  // Cmd+Shift+S: Save As (Typora shortcut)
-  if (e.metaKey && e.shiftKey && (e.key === 's' || e.key === 'S')) {
-    e.preventDefault()
-    autoSaveStore.saveActiveTabAs()
-    return
-  }
-
-  // Cmd+S: Save active tab (Typora shortcut)
-  if (e.metaKey && !e.shiftKey && (e.key === 's' || e.key === 'S')) {
-    e.preventDefault()
-    autoSaveStore.saveNow()
-    return
-  }
-
-  // Cmd+/: Toggle source mode — only handled here from the native menu (listen()).
-  // Keyboard Cmd+/ is handled by Editor.vue (wysiwyg→source) and
-  // source/SourceEditor.vue (source→wysiwyg) to avoid double-fire content loss.
-
-  // F8: Toggle focus mode (Typora shortcut)
-  if (e.key === 'F8' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-    e.preventDefault()
-    focusModeStore.toggle()
-    return
-  }
-
-  // F9: Toggle typewriter mode (Typora shortcut)
-  if (e.key === 'F9' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-    e.preventDefault()
-    typewriterModeStore.toggle()
-    return
-  }
-
-  // Cmd+Shift+1: Toggle outline panel (Typora shortcut)
-  if (e.metaKey && e.shiftKey && e.key === '1') {
-    e.preventDefault()
-    outlineStore.toggleOutline()
-    return
-  }
-
-  // Cmd+W: Close active tab (Typora shortcut — overrides default close window)
-  if (e.metaKey && !e.shiftKey && (e.key === 'w' || e.key === 'W')) {
-    e.preventDefault()
-    if (tabsStore.activeTab) {
-      void tabsStore.closeTab(tabsStore.activeTab.id)
-    }
-    return
-  }
-
-  // Cmd+Shift+]: Next tab (Typora/macOS standard)
-  if (e.metaKey && e.shiftKey && e.key === ']') {
-    e.preventDefault()
-    tabsStore.nextTab()
-    return
-  }
-
-  // Cmd+Shift+[: Previous tab (Typora/macOS standard)
-  if (e.metaKey && e.shiftKey && e.key === '[') {
-    e.preventDefault()
-    tabsStore.previousTab()
-    return
-  }
-
-  // Ctrl+Tab: Next tab (alternative)
-  if (e.ctrlKey && !e.shiftKey && e.key === 'Tab') {
-    e.preventDefault()
-    tabsStore.nextTab()
-    return
-  }
-
-  // Ctrl+Shift+Tab: Previous tab (alternative)
-  if (e.ctrlKey && e.shiftKey && e.key === 'Tab') {
-    e.preventDefault()
-    tabsStore.previousTab()
-    return
-  }
-
-  // Cmd+1..9: Switch to tab by index
-  if (e.metaKey && !e.shiftKey && !e.ctrlKey && !e.altKey && e.key >= '1' && e.key <= '9') {
-    const index = parseInt(e.key) - 1
-    if (index < tabsStore.tabs.length) {
-      e.preventDefault()
-      tabsStore.setActiveTab(tabsStore.tabs[index]!.id)
-    }
-    return
-  }
-
-  // Cmd+F: Find / Cmd+H: Find and Replace (Typora shortcuts). Source mode
-  // uses CodeMirror's own panel, which always includes the replace field.
-  const isFind = e.key === 'f' || e.key === 'F'
-  if (e.metaKey && !e.shiftKey && (isFind || e.key === 'h' || e.key === 'H')) {
-    e.preventDefault()
-    if (editorModeStore.mode === 'source') sourceEditorRef.value?.openFind()
-    else findReplaceStore.open(!isFind)
-    return
-  }
+  dispatchShortcut(appActions, appActionsBlocked, e)
 }
 
 /** Save session state on page unload (app close, refresh) */
@@ -504,165 +517,7 @@ onMounted(async () => {
 
   // Listen for menu events from Tauri backend
   try {
-    // File > New (Cmd+N)
-    unlistenNewFile = await listen('menu-new-file', () => {
-      if (appActionsBlocked()) return
-      tabsStore.createTab()
-    })
-
-    // File > Open (Cmd+O) — show native file picker dialog
-    unlistenOpenFile = await listen('menu-open-file', () => {
-      if (appActionsBlocked()) return
-      tabsStore.openFileDialog()
-    })
-
-    // File > Open Folder (Cmd+Shift+O)
-    unlistenOpenFolder = await listen('menu-open-folder', () => {
-      if (appActionsBlocked()) return
-      sidebarStore.openFolderDialog()
-    })
-
-    // File > Open by Path (Cmd+Shift+G)
-    unlistenOpenByPath = await listen('menu-open-by-path', () => {
-      if (appActionsBlocked()) return
-      window.dispatchEvent(new CustomEvent('gdown:quick-open'))
-    })
-
-    // File > Save (Cmd+S) — save active tab to disk
-    unlistenSaveFile = await listen('menu-save-file', () => {
-      if (appActionsBlocked()) return
-      autoSaveStore.saveNow()
-    })
-
-    // File > Save As (Cmd+Shift+S) — always prompt for location
-    unlistenSaveAs = await listen('menu-save-as', () => {
-      if (appActionsBlocked()) return
-      autoSaveStore.saveActiveTabAs()
-    })
-
-    // View > Toggle Sidebar
-    unlistenToggleSidebar = await listen('menu-toggle-sidebar', () => {
-      if (appActionsBlocked()) return
-      sidebarStore.toggleSidebar()
-    })
-
-    // View > Toggle Source Mode (Cmd+/)
-    unlistenToggleSourceMode = await listen('menu-toggle-source-mode', () => {
-      if (appActionsBlocked()) return
-      if (editorModeStore.isWysiwyg) {
-        window.dispatchEvent(new CustomEvent('gdown:toggle-mode'))
-      } else {
-        editorModeStore.setMode('wysiwyg')
-      }
-    })
-
-    // View > Toggle Outline Panel (Cmd+Shift+1)
-    unlistenToggleOutline = await listen('menu-toggle-outline', () => {
-      if (appActionsBlocked()) return
-      outlineStore.toggleOutline()
-    })
-
-    // View > Focus Mode (F8) — dim all blocks except active
-    unlistenToggleFocusMode = await listen('menu-toggle-focus-mode', () => {
-      if (appActionsBlocked()) return
-      focusModeStore.toggle()
-    })
-
-    // View > Typewriter Mode (F9) — keep cursor vertically centered
-    await listen('menu-toggle-typewriter-mode', () => {
-      if (appActionsBlocked()) return
-      typewriterModeStore.toggle()
-    })
-
-    // App > Preferences (Cmd+,)
-    unlistenOpenPreferences = await listen('menu-open-preferences', () => {
-      if (appActionsBlocked()) return
-      preferencesStore.open()
-    })
-
-    // File > Export (Cmd+Shift+E) — open export dialog
-    unlistenExport = await listen('menu-export', () => {
-      if (appActionsBlocked()) return
-      exportStore.openDialog()
-    })
-
-    // File > Close Tab (Cmd+W)
-    unlistenCloseTab = await listen('menu-close-tab', () => {
-      if (appActionsBlocked()) return
-      if (tabsStore.activeTab) {
-        void tabsStore.closeTab(tabsStore.activeTab.id)
-      }
-    })
-
-    // View > Next Tab (Cmd+Shift+])
-    unlistenNextTab = await listen('menu-next-tab', () => {
-      if (appActionsBlocked()) return
-      tabsStore.nextTab()
-    })
-
-    // View > Previous Tab (Cmd+Shift+[)
-    unlistenPrevTab = await listen('menu-prev-tab', () => {
-      if (appActionsBlocked()) return
-      tabsStore.previousTab()
-    })
-
-    // File > Export as HTML (Cmd+Shift+H)
-    unlistenExportHtml = await listen('menu-export-html', () => {
-      if (appActionsBlocked()) return
-      const editor = richEditorFor('Export as HTML', ' File > Export… can make HTML from it.')
-      if (!editor) return
-      const tab = tabsStore.activeTab
-      const title = tab?.title?.replace(/\.[^.]+$/, '') ?? 'Untitled'
-      const fileName = `${title}.html`
-      publishStore.exportHtml(() => editor.getHTML(), title, fileName)
-    })
-
-    // Edit > Copy as Rich Text (Cmd+Shift+C)
-    unlistenCopyRichText = await listen('menu-copy-rich-text', () => {
-      if (appActionsBlocked()) return
-      const editor = richEditorFor('Copy as Rich Text')
-      if (!editor) return
-      const tab = tabsStore.activeTab
-      const title = tab?.title?.replace(/\.[^.]+$/, '') ?? 'Untitled'
-      publishStore.copyRichText(() => editor.getHTML(), title)
-    })
-
-    // File > Print / Export PDF (Cmd+P)
-    unlistenPrintPdf = await listen('menu-print-pdf', () => {
-      void printActiveDocument()
-    })
-
-    // Clear recent files
-    unlistenClearRecent = await listen('menu-clear-recent', () => {
-      if (appActionsBlocked()) return
-      recentFilesStore.clearAll()
-    })
-
-    // Themes menu
-    await listen<string>('menu-set-theme', (event) => {
-      if (appActionsBlocked()) return
-      preferencesStore.theme = event.payload as import('./stores/preferences').ThemeMode
-    })
-
-    // Listen for file-open requests from the Rust backend (single file)
-    // This handles: macOS file associations, drag-drop onto dock icon,
-    // "open with" context menu, or any other backend-initiated file open.
-    unlistenFileOpenRequest = await listen<string>('open-file', (event) => {
-      openOrQueueFiles([event.payload])
-    })
-
-    // Native window close and application quit are held by Rust until the
-    // frontend resolves every dirty tab.
-    unlistenExitRequested = await listen('app-exit-requested', () => {
-      void handleExitRequested()
-    })
-
-    // Listen for batch file-open events from Rust backend (multiple files)
-    // Fired by RunEvent::Opened when files are opened via macOS Open With,
-    // double-click, or dock drag.
-    unlistenOpenFiles = await listen<string[]>('open-files', (event) => {
-      if (Array.isArray(event.payload)) openOrQueueFiles(event.payload)
-    })
+    unlistenAppActions = await listenForActions(appActions, appActionsBlocked)
 
     // Check for pending files from CLI args or early macOS open events
     // that arrived before the frontend was ready.
@@ -727,28 +582,7 @@ onUnmounted(() => {
   if (!exitApproved) void sessionStore.teardown()
 
   // Clean up Tauri event listeners
-  if (unlistenNewFile) unlistenNewFile()
-  if (unlistenOpenFile) unlistenOpenFile()
-  if (unlistenOpenFolder) unlistenOpenFolder()
-  if (unlistenSaveFile) unlistenSaveFile()
-  if (unlistenToggleSidebar) unlistenToggleSidebar()
-  if (unlistenClearRecent) unlistenClearRecent()
-  if (unlistenFileOpenRequest) unlistenFileOpenRequest()
-  if (unlistenOpenFiles) unlistenOpenFiles()
-  if (unlistenToggleSourceMode) unlistenToggleSourceMode()
-  if (unlistenSaveAs) unlistenSaveAs()
-  if (unlistenToggleOutline) unlistenToggleOutline()
-  if (unlistenToggleFocusMode) unlistenToggleFocusMode()
-  if (unlistenOpenPreferences) unlistenOpenPreferences()
-  if (unlistenExport) unlistenExport()
-  if (unlistenCloseTab) unlistenCloseTab()
-  if (unlistenNextTab) unlistenNextTab()
-  if (unlistenPrevTab) unlistenPrevTab()
-  if (unlistenExportHtml) unlistenExportHtml()
-  if (unlistenCopyRichText) unlistenCopyRichText()
-  if (unlistenPrintPdf) unlistenPrintPdf()
-  unlistenOpenByPath?.()
-  unlistenExitRequested?.()
+  unlistenAppActions?.()
 })
 </script>
 
