@@ -3,20 +3,15 @@ import { onMounted, watch } from 'vue'
 import { useAiFilesStore } from '../../stores/aiFiles'
 import { useSidebarStore } from '../../stores/sidebar'
 import { useTabsStore } from '../../stores/tabs'
-import { useRecentFilesStore } from '../../stores/recentFiles'
 import type { AiFile } from '../../stores/aiFiles'
 
 const aiFiles = useAiFilesStore()
 const sidebar = useSidebarStore()
 const tabs = useTabsStore()
-const recentFiles = useRecentFilesStore()
 
 /** Open a file in a new tab */
 async function handleFileClick(file: AiFile) {
-  const tab = await tabs.openFile(file.path)
-  if (tab) {
-    recentFiles.addRecentFile(file.path)
-  }
+  await tabs.openFile(file.path)
 }
 
 /** Shorten a path relative to project root for display */
