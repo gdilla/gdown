@@ -5,6 +5,7 @@ import { getExportConfig } from '../../services/export'
 import { useExportSettingsStore } from '../../stores/exportSettings'
 import { useExportStore, parsePandocArgs } from '../../stores/export'
 import { useTabsStore } from '../../stores/tabs'
+import { serializeTabToFile } from '../../stores/autoSave'
 import type { ExportConfig } from '../../types/export'
 
 vi.mock('../../services/export', () => ({
@@ -134,8 +135,10 @@ describe('useExportStore configuration', () => {
     }
 
     expect(mockedGetExportConfig).toHaveBeenCalledWith('html')
+    // Pandoc is given the text a save would write (one front-matter joiner).
+    expect(serializeTabToFile(tab)).toBe('---\ntitle: Notes\ntags: [a, b]\n---\n# Latest')
     expect(mockedInvoke).toHaveBeenCalledWith('export_document', {
-      markdown: '---\ntitle: Notes\ntags: [a, b]\n---\n\n# Latest',
+      markdown: serializeTabToFile(tab),
       outputPath: '/tmp/notes.html',
       format: 'html',
       title: 'notes',
