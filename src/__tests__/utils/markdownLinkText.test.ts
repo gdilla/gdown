@@ -99,18 +99,20 @@ describe('whitespace-only inline text', () => {
     expect(await roundTrip('word[ ][x]end\n\n[x]: /url\n')).toBe('word[ ](/url)end\n')
   })
 
-  // Files: what loads with the marked whitespace is saved with it.
+  // Files: a link that loads with whitespace-only text is saved with it.
   it.each([
     ['a[  ](/u)b\n', 'a[ ](/u)b\n'], // the editor collapses the run, as HTML does
     [`[&nbsp;](/url)\n`, `[${NBSP}](/url)\n`],
     [`a [&nbsp;](/url) b\n`, `a [${NBSP}](/url) b\n`],
-    ['a<u> </u>b\n', 'a<u> </u>b\n'],
-    ['a<mark> </mark>b\n', 'a<mark> </mark>b\n'],
-    ['a<sub> </sub>b\n', 'a<sub> </sub>b\n'],
-    ['a<sup> </sup>b\n', 'a<sup> </sup>b\n'],
-    [`a<u>&nbsp;</u>b\n`, `a<u>${NBSP}</u>b\n`],
-    [`a [<u>&nbsp;</u>](/u) b\n`, `a [<u>${NBSP}</u>](/u) b\n`],
-    [`a [**&nbsp;**](/u) b\n`, `a [${NBSP}](/u) b\n`], // link kept; bold has no spelling (below)
+    // The link is kept; a mark on the same whitespace is dropped, as on main.
+    [`a [**&nbsp;**](/u) b\n`, `a [${NBSP}](/u) b\n`],
+    [`a [<u>&nbsp;</u>](/u) b\n`, `a [${NBSP}](/u) b\n`],
+    // As on main: other whitespace-only marks are dropped and the text kept.
+    ['a<u> </u>b\n', 'a b\n'],
+    ['a<mark> </mark>b\n', 'a b\n'],
+    ['a<sub> </sub>b\n', 'a b\n'],
+    ['a<sup> </sup>b\n', 'a b\n'],
+    [`a<u>&nbsp;</u>b\n`, `a${NBSP}b\n`],
     // Not whitespace-only: unchanged by this rule.
     ['[  \n](/url)\n', '[\\\n](/url)\n'],
     ['[![img](a.png)](/url)\n', '[![img](a.png)](/url)\n'],
@@ -130,25 +132,22 @@ describe('whitespace-only inline text', () => {
     expect(await roundTrip(source)).toBe(saved)
   })
 
-  // Made in the editor: the mark applied to one whitespace character between "a" and "b".
+  // Made in the editor: the mark applied to one whitespace character between
+  // "a" and "b". All as on main (links are in the table below).
   it.each<[string, JSONContent[], string, boolean]>([
-    ['link, space', marked(' ', LINK), 'a[ ](/u)b\n', true],
-    ['link, no-break space', marked(NBSP, LINK), `a[${NBSP}](/u)b\n`, true],
-    ['underline', marked(' ', 'underline'), 'a<u> </u>b\n', true],
-    ['underline, no-break space', marked(NBSP, 'underline'), `a<u>${NBSP}</u>b\n`, true],
-    ['highlight', marked(' ', 'highlight'), 'a<mark> </mark>b\n', true],
-    ['subscript', marked(' ', 'subscript'), 'a<sub> </sub>b\n', true],
-    ['superscript', marked(' ', 'superscript'), 'a<sup> </sup>b\n', true],
     ['inline code', marked(' ', 'code'), 'a` `b\n', true],
-    ['link + underline', marked(' ', LINK, 'underline'), 'a[<u> </u>](/u)b\n', true],
-    ['link + highlight', marked(' ', LINK, 'highlight'), 'a[<mark> </mark>](/u)b\n', true],
+    // Pinned, not right: the text is kept and the mark is dropped.
+    ['underline', marked(' ', 'underline'), 'a b\n', false],
+    ['underline, no-break space', marked(NBSP, 'underline'), `a${NBSP}b\n`, false],
+    ['highlight', marked(' ', 'highlight'), 'a b\n', false],
+    ['subscript', marked(' ', 'subscript'), 'a b\n', false],
+    ['superscript', marked(' ', 'superscript'), 'a b\n', false],
     // Pinned, not right: `** **`, `* *` and `~~ ~~` are not emphasis in
     // markdown, so the text is kept and the mark is dropped.
     ['bold', marked(' ', 'bold'), 'a b\n', false],
     ['bold, no-break space', marked(NBSP, 'bold'), `a${NBSP}b\n`, false],
     ['italic', marked(' ', 'italic'), 'a b\n', false],
     ['strikethrough', marked(' ', 'strike'), 'a b\n', false],
-    ['link + bold', marked(' ', LINK, 'bold'), 'a[ ](/u)b\n', false],
     // Pinned, not right: the editor drops a link on inline code when it loads
     // (with or without whitespace: "[`c`](d)" loads as "`c`").
     ['link + inline code', marked(' ', LINK, 'code'), 'a[` `](/u)b\n', false],
@@ -211,114 +210,137 @@ describe('existing prose and links are saved byte-for-byte', () => {
   })
 })
 
-// A kept whitespace-only element must not change whether the delimiters of
-// the bold, italic, strikethrough or link around it open and close.
-describe('whitespace-only element inside or next to another mark', () => {
+// The editor always writes the link outside the other marks on the same text
+// (`<a><strong> </strong></a>`), directly in its paragraph or heading.
+describe('whitespace-only link made in the editor', () => {
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
   })
 
-  it('keeps bold that ends in an underlined space before a letter', async () => {
+  const text = (value: string, ...marks: Array<string | typeof LINK>): JSONContent => ({
+    type: 'text',
+    text: value,
+    marks: marks.map((mark) => (typeof mark === 'string' ? { type: mark } : mark)),
+  })
+  const image: JSONContent = { type: 'image', attrs: { src: 'i.png', alt: '' } }
+  const paragraph = (...content: JSONContent[]): JSONContent => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content }],
+  })
+  // [nodes, their markdown] on each side of the link
+  const NEIGHBOURS: Record<string, [[JSONContent[], string], [JSONContent[], string]]> = {
+    letters: [
+      [[text('a')], 'a'],
+      [[text('b')], 'b'],
+    ],
+    'start of paragraph': [
+      [[], ''],
+      [[text('b')], 'b'],
+    ],
+    'end of paragraph': [
+      [[text('a')], 'a'],
+      [[], ''],
+    ],
+    spaces: [
+      [[text('a ')], 'a '],
+      [[text(' b')], ' b'],
+    ],
+    punctuation: [
+      [[text('.')], '.'],
+      [[text(',')], ','],
+    ],
+    images: [
+      [[image], '![](i.png)'],
+      [[image], '![](i.png)'],
+    ],
+    'inline code': [
+      [[text('c', 'code')], '`c`'],
+      [[text('d', 'code')], '`d`'],
+    ],
+  }
+  // An ordinary space is dropped by the editor's HTML parser at the edge of
+  // its block or next to another space: load-time loss, not fixed here.
+  const LOST_ON_LOAD = ['start of paragraph', 'end of paragraph', 'spaces']
+
+  it('writes the link with its text in every position, with or without another mark', async () => {
     setActivePinia(createPinia())
     const editor = await mountEditor()
-    const saved = htmlToMarkdown('<p>a<strong>x<u> </u></strong>b</p>')
-    expect(saved).toBe('a**x** b\n')
-    editor.commands.setContent(markdownToHtml(saved), { emitUpdate: false })
-    expect(editor.getHTML()).toBe('<p>a<strong>x</strong> b</p>')
-  })
-
-  it('keeps the whitespace of bare inline HTML (no paragraph around it)', () => {
-    expect(htmlToMarkdown('a<u> </u>b')).toBe('a<u> </u>b\n')
-    expect(htmlToMarkdown(`x <a href="/u">${NBSP}</a> y`)).toBe(`x [${NBSP}](/u) y\n`)
-  })
-
-  const OUTER: Record<string, string[]> = {
-    bold: ['strong'],
-    italic: ['em'],
-    'bold+italic': ['strong', 'em'],
-    strikethrough: ['s'],
-    link: ['a href="/o"'],
-  }
-  const INNER: Record<string, [tag: string, mark: string]> = {
-    link: ['a href="/u"', 'link'],
-    underline: ['u', 'underline'],
-    highlight: ['mark', 'highlight'],
-    subscript: ['sub', 'subscript'],
-    superscript: ['sup', 'superscript'],
-  }
-  const NEIGHBOURS: Record<string, [string, string]> = {
-    letter: ['a', 'b'],
-    space: ['a ', ' b'],
-    punctuation: ['.', ','],
-    'line edge': ['', ''],
-  }
-  const wrap = (tags: string[], html: string) =>
-    tags.reduceRight((inner, tag) => `<${tag}>${inner}</${tag.split(' ')[0]}>`, html)
-  // Where the whitespace-only element sits relative to the outer run "x".
-  const POSITIONS: Record<string, (outer: string[], blank: string) => string> = {
-    start: (outer, blank) => wrap(outer, `${blank}x`),
-    end: (outer, blank) => wrap(outer, `x${blank}`),
-    whole: (outer, blank) => wrap(outer, blank),
-    middle: (outer, blank) => wrap(outer, `x${blank}y`),
-    before: (outer, blank) => `${blank}${wrap(outer, 'x')}`,
-    after: (outer, blank) => `${wrap(outer, 'x')}${blank}`,
-  }
-
-  it('reloads every combination with the same text and outer marks, keeping the inner mark where it is safe', async () => {
-    setActivePinia(createPinia())
-    const editor = await mountEditor()
-    const load = (html: string, inner: string) => {
-      editor.commands.setContent(html, { emitUpdate: false })
-      const chars: string[] = []
-      let kept = false
-      editor.state.doc.descendants((node) => {
-        if (!node.isText) return
-        const marks = node.marks.map((mark) => `${mark.type.name}${mark.attrs.href ?? ''}`).sort()
-        for (const char of node.text ?? '') {
-          if (/\S/.test(char)) chars.push(`${char}:${marks.join('+')}`)
-          else if (node.marks.some((mark) => mark.type.name === inner)) kept = true
-        }
-      })
-      const text = editor.state.doc.textContent.replace(/\s+/g, ' ').trim()
-      return { html: editor.getHTML(), document: `${text} | ${chars.join(' ')}`, kept }
+    expect(Object.keys(editor.schema.marks)[0]).toBe('link')
+    const html = (content: JSONContent | string) => {
+      editor.commands.setContent(content, { emitUpdate: false })
+      return editor.getHTML()
     }
 
-    const damaged: string[] = []
-    const innerMark: string[] = []
-    const count = { kept: 0, 'fell back': 0, 'lost on load': 0 }
-    for (const [outerName, outer] of Object.entries(OUTER)) {
-      for (const [innerName, [tag, mark]] of Object.entries(INNER)) {
-        if (outerName === 'link' && innerName === 'link') continue
-        for (const [position, build] of Object.entries(POSITIONS)) {
-          for (const [neighbour, [left, right]] of Object.entries(NEIGHBOURS)) {
-            const html = `<p>${left}${build(outer, wrap([tag], ' '))}${right}</p>`
-            const loaded = load(html, mark)
-            // The converter is given both the nesting above and the editor's own.
-            for (const source of [html, loaded.html]) {
-              const saved = htmlToMarkdown(source)
-              const reloaded = load(markdownToHtml(saved), mark)
-              const cell = `${outerName} / ${innerName} / ${position} / ${neighbour}: ${source} → ${JSON.stringify(saved)}`
-              if (reloaded.document !== loaded.document) damaged.push(cell)
-              // The inner mark stays on its whitespace everywhere except at the
-              // start or end of a bold, italic or strikethrough run (or as all
-              // of it), where the whitespace is written outside the run without
-              // the mark. The editor nests a link outside those marks, so its
-              // own link is never in that position.
-              const safe =
-                outerName === 'link' ||
-                ['middle', 'before', 'after'].includes(position) ||
-                (innerName === 'link' && source !== html)
-              if (reloaded.kept !== (loaded.kept && safe)) innerMark.push(cell)
-              count[reloaded.kept ? 'kept' : loaded.kept ? 'fell back' : 'lost on load']++
-            }
+    const wrong: string[] = []
+    const count = {
+      'reloads the same': 0,
+      'link kept, mark or second space dropped': 0,
+      'lost on load': 0,
+    }
+    for (const blank of [' ', '  ', NBSP]) {
+      for (const [neighbour, [[left, before], [right, after]]] of Object.entries(NEIGHBOURS)) {
+        for (const mark of ['', 'bold', 'italic', 'strike', 'underline', 'highlight']) {
+          const linked = text(blank, LINK, ...(mark ? [mark] : []))
+          const first = html(paragraph(...left, linked, ...right))
+          const saved = htmlToMarkdown(first)
+          const reloaded = html(markdownToHtml(saved))
+          // Runs of spaces collapse to one, as everywhere in the rich editor.
+          const written = blank === NBSP ? NBSP : ' '
+          const row = `${JSON.stringify(blank)} / ${neighbour} / ${mark || 'no mark'}: ${first} → ${JSON.stringify(saved)} → ${reloaded}`
+          if (saved !== `${before}[${written}](/u)${after}\n`) wrong.push(`bytes ${row}`)
+          if (blank !== NBSP && LOST_ON_LOAD.includes(neighbour)) {
+            count['lost on load']++
+            if (reloaded !== html(markdownToHtml(before + after))) wrong.push(`reload ${row}`)
+          } else {
+            count[
+              first === reloaded ? 'reloads the same' : 'link kept, mark or second space dropped'
+            ]++
+            if (first === reloaded && (mark || blank === '  ')) wrong.push(`unexpected ${row}`)
+            if (reloaded !== html(paragraph(...left, text(written, LINK), ...right)))
+              wrong.push(`reload ${row}`)
           }
         }
       }
     }
-    expect(damaged).toEqual([])
-    expect(innerMark).toEqual([])
-    // 576 combinations, each saved from two nestings
-    expect(count).toEqual({ kept: 516, 'fell back': 252, 'lost on load': 384 })
+    expect(wrong).toEqual([])
+    expect(count).toEqual({
+      'reloads the same': 11,
+      'link kept, mark or second space dropped': 79,
+      'lost on load': 36,
+    })
+  })
+
+  it('keeps the link on a bold space between bold text and a bold image', async () => {
+    setActivePinia(createPinia())
+    const editor = await mountEditor()
+    editor.commands.setContent(
+      paragraph(
+        text('a'),
+        text('x', 'bold'),
+        text(' ', 'bold', LINK),
+        { ...image, marks: [{ type: 'bold' }] },
+        text('y', 'bold'),
+        text('b'),
+      ),
+      { emitUpdate: false },
+    )
+    const saved = htmlToMarkdown(editor.getHTML())
+    expect(saved).toBe('a**x**[ ](/u)**![](i.png)y**b\n')
+    editor.commands.setContent(markdownToHtml(saved), { emitUpdate: false })
+    expect(editor.getHTML().replace(/ (class|rel|loading)="[^"]*"/g, '')).toBe(
+      '<p>a<strong>x</strong><a href="/u"> </a><strong><img src="i.png" alt="">y</strong>b</p>',
+    )
+  })
+
+  // Not the editor's HTML (its only caller passes the editor's own): a link
+  // that is not directly in a paragraph or heading is written as on main.
+  it.each([
+    ['a<a href="/u"> </a>b', 'a [](/u)b\n'],
+    ['<p>a<strong>x<a href="/u"> </a></strong>b</p>', 'a**x [](/u)** b\n'],
+    ['<p>a<strong>x<u> </u></strong>b</p>', 'a**x** b\n'],
+    ['<p><strong>x<u> </u><img src="i.png"></strong></p>', '**x ![](i.png)**\n'],
+  ])('writes %j as on main', (source, saved) => {
+    expect(htmlToMarkdown(source)).toBe(saved)
   })
 })
