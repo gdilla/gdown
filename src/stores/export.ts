@@ -1,34 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import * as backend from '../backend'
+import { errorMessage } from '../backend'
+import type { ExportConfig, ExportFormat, ExportFormatInfo, PandocInfo } from '../backend'
 import { useTabsStore } from './tabs'
 import { useExportSettingsStore } from './exportSettings'
-import { getExportConfig } from '../services/export'
 import { assembleFrontMatter } from '../utils/frontmatter'
 import { captureLiveDocument } from '../liveDocument'
-import type { ExportConfig, ExportFormat } from '../types/export'
-
-/** Supported export format info returned from the backend */
-export interface ExportFormatInfo {
-  id: string
-  label: string
-  extension: string
-}
-
-/** Pandoc installation info */
-export interface PandocInfo {
-  path: string
-  version: string
-  /** The LaTeX engine PDF export uses, when it is installed; null when it is not. */
-  pdf_engine: string | null
-}
-
-/** Result of an export operation */
-export interface ExportResult {
-  success: boolean
-  output_path: string
-  message: string
-}
 
 export type ExportStatus = 'idle' | 'checking' | 'exporting' | 'success' | 'error'
 
@@ -205,14 +183,14 @@ export const useExportStore = defineStore('export', () => {
     pandocError.value = null
 
     try {
-      const info = await invoke<PandocInfo>('check_pandoc')
+      const info = await backend.checkPandoc()
       pandocInfo.value = info
       pandocChecked.value = true
       status.value = 'idle'
       return true
     } catch (err) {
       pandocInfo.value = null
-      pandocError.value = typeof err === 'string' ? err : String(err)
+      pandocError.value = errorMessage(err)
       pandocChecked.value = true
       status.value = 'error'
       statusMessage.value = pandocError.value
@@ -225,7 +203,7 @@ export const useExportStore = defineStore('export', () => {
    */
   async function loadFormats(): Promise<void> {
     try {
-      const result = await invoke<ExportFormatInfo[]>('get_export_formats')
+      const result = await backend.getExportFormats()
       formats.value = result
     } catch (err) {
       console.error('Failed to load export formats:', err)
@@ -300,10 +278,7 @@ export const useExportStore = defineStore('export', () => {
     const name = defaultName ?? activeTab?.title ?? 'Untitled'
 
     try {
-      const path = await invoke<string | null>('export_save_dialog', {
-        format: formatId,
-        defaultName: name,
-      })
+      const path = await backend.exportSaveDialog(formatId as ExportFormat, name)
       if (path) {
         customOutputPath.value = path
       }
@@ -413,7 +388,7 @@ export const useExportStore = defineStore('export', () => {
       extraArguments = parsePandocArgs(extraFlagsOption)
     } catch (err) {
       status.value = 'error'
-      statusMessage.value = `Invalid Pandoc flags: ${err instanceof Error ? err.message : String(err)}`
+      statusMessage.value = `Invalid Pandoc flags: ${errorMessage(err)}`
       return false
     }
 
@@ -447,10 +422,10 @@ export const useExportStore = defineStore('export', () => {
 
     let config: ExportConfig
     try {
-      config = await getExportConfig(formatId)
+      config = await backend.getExportConfig(formatId)
     } catch (err) {
       status.value = 'error'
-      statusMessage.value = `Failed to load export settings: ${typeof err === 'string' ? err : String(err)}`
+      statusMessage.value = `Failed to load export settings: ${errorMessage(err)}`
       return false
     }
 
@@ -464,7 +439,7 @@ export const useExportStore = defineStore('export', () => {
     statusMessage.value = `Exporting to ${formatLabel}...`
 
     try {
-      const result = await invoke<ExportResult>('export_document', {
+      const result = await backend.exportDocument({
         markdown,
         outputPath,
         format: formatId,

@@ -69,7 +69,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue'
 import { emit, type UnlistenFn } from '@tauri-apps/api/event'
-import { invoke } from '@tauri-apps/api/core'
+import { allowExit, cancelExit, getPendingOpenFiles } from './backend'
 import { dispatchShortcut, listenForActions, type AppAction } from './appActions'
 import { captureLiveDocument, toggleEditorMode } from './liveDocument'
 import TabBar from './components/tabs/TabBar.vue'
@@ -256,7 +256,7 @@ async function handleExitRequested(): Promise<void> {
     // recovery tab. The tab list remains open for the final session save.
     captureLiveDocument()
     if (!(await tabsStore.prepareCloseAll())) {
-      await invoke('cancel_exit')
+      await cancelExit()
       return
     }
 
@@ -267,11 +267,11 @@ async function handleExitRequested(): Promise<void> {
     // Keep the guard active while Rust tears down the window. This also stops
     // onUnmounted/beforeunload from recapturing discarded recovery text.
     exitApproved = true
-    await invoke('allow_exit')
+    await allowExit()
   } catch (err) {
     console.error('Failed to prepare app exit:', err)
     try {
-      await invoke('cancel_exit')
+      await cancelExit()
     } catch {
       // Tauri is unavailable in browser development mode.
     }
@@ -517,7 +517,7 @@ onMounted(async () => {
     // Check for pending files from CLI args or early macOS open events
     // that arrived before the frontend was ready.
     try {
-      const pendingFiles = await invoke<string[]>('get_pending_open_files')
+      const pendingFiles = await getPendingOpenFiles()
       if (pendingFiles && pendingFiles.length > 0) {
         for (const filePath of pendingFiles) {
           await tabsStore.openFile(filePath)

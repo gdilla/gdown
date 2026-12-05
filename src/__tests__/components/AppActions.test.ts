@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { invoke } from '@tauri-apps/api/core'
 import App from '../../App.vue'
+import { installFakeBackend } from '../helpers/fakeBackend'
 import { useTabsStore } from '../../stores/tabs'
 import { useSidebarStore } from '../../stores/sidebar'
 import { usePreferencesStore } from '../../stores/preferences'
@@ -20,17 +20,12 @@ vi.mock('@tauri-apps/api/event', () => ({
   emit: vi.fn().mockResolvedValue(undefined),
 }))
 
-const mockedInvoke = vi.mocked(invoke)
-
 describe('App actions', () => {
   let wrapper: VueWrapper | undefined
 
   beforeEach(async () => {
     handlers.clear()
-    mockedInvoke.mockReset()
-    mockedInvoke.mockImplementation((cmd: string) =>
-      Promise.resolve(cmd === 'get_pending_open_files' ? [] : null),
-    )
+    installFakeBackend()
     setActivePinia(createPinia())
     wrapper = shallowMount(App)
     await flushPromises()

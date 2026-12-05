@@ -3,6 +3,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import Editor from '../../components/Editor.vue'
+import { installFakeBackend } from '../helpers/fakeBackend'
 import { invoke } from '@tauri-apps/api/core'
 import { useTabsStore } from '../../stores/tabs'
 import { useEditorModeStore } from '../../stores/editorMode'
@@ -156,10 +157,7 @@ describe('Editor rich snapshot boundaries', () => {
 
     const richEditor = (wrapper.vm as unknown as { getEditor: () => any }).getEditor()
     richEditor.commands.setContent('<p>Close latest</p>')
-    mockedInvoke
-      .mockResolvedValueOnce(100)
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(101)
+    installFakeBackend()
 
     await expect(tabsStore.closeTab(tab.id)).resolves.toBe(true)
 

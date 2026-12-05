@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import * as backend from '../backend'
 import type { Tab, EditorState } from '../types/tab'
 import { createDefaultEditorState } from '../types/tab'
 import { splitDocument } from '../utils/frontmatter'
@@ -492,10 +492,7 @@ export const useTabsStore = defineStore('tabs', () => {
 
     try {
       // read_file refuses a larger file with a message for the user.
-      const content = await invoke<string>('read_file', {
-        path: filePath,
-        maxBytes: MAX_OPEN_BYTES,
-      })
+      const content = await backend.readFile(filePath, MAX_OPEN_BYTES)
 
       // Another open request may have completed while the disk read was in
       // flight. Never replace that tab's current state with the older read.
@@ -536,7 +533,7 @@ export const useTabsStore = defineStore('tabs', () => {
       return tab
     } catch (err) {
       console.error(`Failed to open file '${filePath}':`, err)
-      notify(err instanceof Error ? err.message : String(err), 'error')
+      notify(backend.errorMessage(err), 'error')
       return null
     }
   }
@@ -581,7 +578,7 @@ export const useTabsStore = defineStore('tabs', () => {
    */
   async function openFileDialog(): Promise<Tab | null> {
     try {
-      const filePath = await invoke<string | null>('open_file_dialog')
+      const filePath = await backend.openFileDialog()
       if (filePath) {
         return openFile(filePath)
       }

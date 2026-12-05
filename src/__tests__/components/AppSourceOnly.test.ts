@@ -5,6 +5,7 @@ import { EditorView } from '@codemirror/view'
 import { language } from '@codemirror/language'
 import { undoDepth } from '@codemirror/commands'
 import App from '../../App.vue'
+import { installFakeBackend } from '../helpers/fakeBackend'
 import { useTabsStore } from '../../stores/tabs'
 import { useEditorModeStore } from '../../stores/editorMode'
 import { useEditorSettingsStore } from '../../stores/editorSettings'
@@ -269,11 +270,7 @@ describe('App with source-only tabs', () => {
     const grown = 'line of log text\n'.repeat(MAX_RICH_CHARS / 10)
     const autoSave = useAutoSaveStore()
     autoSave.knownModifiedTimes['/tmp/log.txt'] = 100
-    vi.mocked(invoke).mockImplementation(async (command) => {
-      if (command === 'get_file_modified_time') return 200
-      if (command === 'read_file') return grown
-      return null
-    })
+    installFakeBackend({ files: { '/tmp/log.txt': grown } })
     const toHtml = vi.spyOn(converter, 'markdownToHtml')
     try {
       await autoSave.checkForExternalChanges()
@@ -454,11 +451,7 @@ describe('App with source-only tabs', () => {
 
     const autoSave = useAutoSaveStore()
     autoSave.knownModifiedTimes['/tmp/data.csv'] = 100
-    vi.mocked(invoke).mockImplementation(async (command) => {
-      if (command === 'get_file_modified_time') return 200
-      if (command === 'read_file') return 'a,b\r\n1,2\r\n'
-      return null
-    })
+    installFakeBackend({ files: { '/tmp/data.csv': 'a,b\r\n1,2\r\n' } })
     try {
       await autoSave.checkForExternalChanges()
       await flushPromises()

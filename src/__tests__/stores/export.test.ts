@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
-import { getExportConfig } from '../../services/export'
+import { getExportConfig } from '../../backend'
 import { useExportSettingsStore } from '../../stores/exportSettings'
 import { useExportStore, parsePandocArgs } from '../../stores/export'
 import { useTabsStore } from '../../stores/tabs'
@@ -9,7 +9,8 @@ import { serializeTabToFile } from '../../stores/autoSave'
 import type { ExportConfig } from '../../types/export'
 import { fakeLiveEditor } from '../helpers/fakeLiveEditor'
 
-vi.mock('../../services/export', () => ({
+vi.mock('../../backend', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../backend')>()),
   getExportConfig: vi.fn(),
 }))
 

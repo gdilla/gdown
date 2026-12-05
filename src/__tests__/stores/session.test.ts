@@ -7,6 +7,7 @@ import { useAutoSaveStore } from '../../stores/autoSave'
 import { usePreferencesStore } from '../../stores/preferences'
 import { MAX_OPEN_BYTES } from '../../utils/documentLimits'
 import { useRecentFilesStore } from '../../stores/recentFiles'
+import { installFakeBackend } from '../helpers/fakeBackend'
 import { fakeLiveEditor } from '../helpers/fakeLiveEditor'
 
 const mockedInvoke = vi.mocked(invoke)
@@ -36,9 +37,11 @@ function sessionState(overrides: Partial<SessionState['tabs'][number]>): Session
 }
 
 describe('useSessionStore', () => {
+  let backend: ReturnType<typeof installFakeBackend>
+
   beforeEach(() => {
     setActivePinia(createPinia())
-    mockedInvoke.mockReset()
+    backend = installFakeBackend()
   })
 
   afterEach(() => {
@@ -55,7 +58,7 @@ describe('useSessionStore', () => {
       scrollTop: 120,
       selection: { from: 3, to: 5 },
     })
-    mockedInvoke.mockResolvedValueOnce(JSON.stringify(state))
+    backend.session = JSON.stringify(state)
 
     await expect(session.restoreSession()).resolves.toBe(true)
 
@@ -71,12 +74,8 @@ describe('useSessionStore', () => {
   it('requires an explicit disk decision before saving a recovered dirty file', async () => {
     const session = useSessionStore()
     const state = sessionState({ isModified: true, markdown: '# Recovered work' })
-    mockedInvoke.mockImplementation(async (command) => {
-      if (command === 'load_session_state') return JSON.stringify(state)
-      if (command === 'get_file_modified_time') return 200
-      if (command === 'read_file') return '# Changed while closed'
-      return undefined
-    })
+    backend.session = JSON.stringify(state)
+    backend.changeOnDisk('/tmp/note.md', '# Changed while closed')
 
     await expect(session.restoreSession()).resolves.toBe(true)
 
@@ -99,7 +98,8 @@ describe('useSessionStore', () => {
 title: From disk
 ---
 # Fresh body`
-    mockedInvoke.mockResolvedValueOnce(JSON.stringify(state)).mockResolvedValueOnce(diskContent)
+    backend.session = JSON.stringify(state)
+    backend.changeOnDisk('/tmp/note.md', diskContent)
 
     await expect(session.restoreSession()).resolves.toBe(true)
 
@@ -119,8 +119,8 @@ title: From disk
     const saved = JSON.stringify(useSessionStore().captureSessionState())
 
     setActivePinia(createPinia())
-    mockedInvoke.mockReset()
-    mockedInvoke.mockResolvedValueOnce(saved)
+    backend = installFakeBackend()
+    backend.session = saved
 
     await expect(useSessionStore().restoreSession()).resolves.toBe(true)
 
@@ -139,8 +139,8 @@ title: From disk
 
     setActivePinia(createPinia())
     useRecentFilesStore().clearAll()
-    mockedInvoke.mockReset()
-    mockedInvoke.mockResolvedValueOnce(saved)
+    backend = installFakeBackend()
+    backend.session = saved
 
     await expect(useSessionStore().restoreSession()).resolves.toBe(true)
 
@@ -160,13 +160,10 @@ title: From disk
     })
     const tooLarge =
       "'huge.csv' is too large to open (21.7 MB; Leaf opens text files up to 4.0 MB)."
-    mockedInvoke.mockImplementation(async (command, args) => {
-      if (command === 'load_session_state') return JSON.stringify(state)
-      if (command === 'read_file') {
-        if ((args as { path: string }).path === '/tmp/huge.csv') throw tooLarge
-        return '# Note'
-      }
-      return null
+    backend.session = JSON.stringify(state)
+    backend.respond('read_file', ({ path }: { path: string }) => {
+      if (path === '/tmp/huge.csv') throw tooLarge
+      return '# Note'
     })
 
     await expect(session.restoreSession()).resolves.toBe(true)
@@ -186,7 +183,7 @@ title: From disk
       markdown: '# Tiny body',
       frontmatter: 'k: v\n'.repeat(50000),
     })
-    mockedInvoke.mockResolvedValueOnce(JSON.stringify(state))
+    backend.session = JSON.stringify(state)
 
     await expect(session.restoreSession()).resolves.toBe(true)
 
@@ -202,7 +199,7 @@ title: From disk
       isModified: true,
       markdown: '',
     })
-    mockedInvoke.mockResolvedValueOnce(JSON.stringify(state))
+    backend.session = JSON.stringify(state)
 
     await expect(session.restoreSession()).resolves.toBe(true)
 
@@ -222,7 +219,6 @@ title: From disk
       tabsStore.setModified(tab.id, true)
     }
     const liveEditor = fakeLiveEditor(capture)
-    mockedInvoke.mockResolvedValue(undefined)
 
     try {
       await session.saveSession()
@@ -230,8 +226,7 @@ title: From disk
       liveEditor.unregister()
     }
 
-    const saveCall = mockedInvoke.mock.calls.find(([command]) => command === 'save_session_state')
-    const savedState = JSON.parse((saveCall?.[1] as { state: string }).state) as SessionState
+    const savedState = JSON.parse(backend.session!) as SessionState
     expect(savedState.tabs[0]?.markdown).toBe('# Latest')
   })
 
@@ -254,27 +249,24 @@ title: From disk
       await expect(tabsStore.prepareCloseAll()).resolves.toBe(true)
       expect(tabsStore.tabs[0]?.editorState.markdown).toBe('')
 
-      mockedInvoke.mockResolvedValueOnce(undefined)
       await session.teardown(false)
     } finally {
       liveEditor.unregister()
     }
-    const saveCall = mockedInvoke.mock.calls.find(([command]) => command === 'save_session_state')
-    const savedState = JSON.parse((saveCall?.[1] as { state: string }).state) as SessionState
+    const savedState = JSON.parse(backend.session!) as SessionState
     expect(savedState.tabs).toHaveLength(1)
     expect(savedState.tabs[0]?.isModified).toBe(false)
     expect(savedState.tabs[0]?.markdown).toBe('')
 
     setActivePinia(createPinia())
     const restoredSession = useSessionStore()
-    mockedInvoke.mockReset().mockResolvedValueOnce(JSON.stringify(savedState))
     await expect(restoredSession.restoreSession()).resolves.toBe(false)
     expect(useTabsStore().tabs).toHaveLength(0)
   })
 
   it('surfaces session save failures through the existing save notification', async () => {
     const session = useSessionStore()
-    mockedInvoke.mockRejectedValue(new Error('disk full'))
+    backend.fail('save_session_state', 'disk full')
 
     await session.saveSession()
 

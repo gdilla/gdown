@@ -6,6 +6,7 @@ import { EditorView } from '@codemirror/view'
 import { undoDepth } from '@codemirror/commands'
 import { invoke } from '@tauri-apps/api/core'
 import App from '../App.vue'
+import { installFakeBackend } from './helpers/fakeBackend'
 import Editor from '../components/Editor.vue'
 import { useTabsStore } from '../stores/tabs'
 import { useEditorModeStore } from '../stores/editorMode'
@@ -325,9 +326,7 @@ describe('live document: autosave of the tab being left', () => {
   beforeEach(() => {
     localStorage.clear()
     setActivePinia(createPinia())
-    mockedInvoke.mockImplementation(async (command) =>
-      command === 'get_file_modified_time' || command === 'write_file' ? 100 : undefined,
-    )
+    installFakeBackend()
   })
 
   afterEach(() => {
