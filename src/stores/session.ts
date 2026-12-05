@@ -260,7 +260,7 @@ export const useSessionStore = defineStore('session', () => {
 
         // Clean file-backed tab: re-read content from disk for freshness.
         try {
-          const tab = await tabsStore.openFile(sessionTab.filePath)
+          const tab = await tabsStore.openFile(sessionTab.filePath, false)
           if (tab) {
             indexToTabId.set(i, tab.id)
             tabsStore.saveEditorState(tab.id, {

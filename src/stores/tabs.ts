@@ -466,10 +466,12 @@ export const useTabsStore = defineStore('tabs', () => {
    * an image gets an image tab, anything else is read from disk into an
    * editor tab (or its already-open tab is activated). A file that opened is
    * recorded as recent; one that could not be is reported and returns null.
+   * Session restore passes `recordRecent: false`: reopening last session's
+   * tabs is not the user opening them, and must not reorder the recent list.
    */
-  async function openFile(filePath: string): Promise<Tab | null> {
+  async function openFile(filePath: string, recordRecent = true): Promise<Tab | null> {
     const tab = isImageFile(filePath) ? openImageFile(filePath) : await openDocument(filePath)
-    if (tab) useRecentFilesStore().addRecentFile(filePath)
+    if (tab && recordRecent) useRecentFilesStore().addRecentFile(filePath)
     return tab
   }
 
