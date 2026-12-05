@@ -8,8 +8,10 @@ import { MarkType } from '@tiptap/pm/model'
  * disappears and the text becomes a clickable link.
  */
 export function markdownLinkInputRule(linkType: MarkType): InputRule {
-  // Matches: [link text](url) or [link text](url "title")
-  const linkRegex = /\[([^\]]+)\]\(([^)"]+)(?:\s+"([^"]*)")?\)$/
+  // Matches: [link text](url) or [link text](url "title"), but not the tail of
+  // an image `![alt](src)`, which is left to the image input rule (an escaped
+  // `\![text](url)` is still a link)
+  const linkRegex = /(?<!(?<!\\)!)\[([^\]]+)\]\(([^)"]+)(?:\s+"([^"]*)")?\)$/
 
   return new InputRule({
     find: linkRegex,
