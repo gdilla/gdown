@@ -19,9 +19,9 @@ function mulberry32(seed: number): () => number {
 
 // Inline pieces chosen to collide with markdown syntax: brackets, parens,
 // dollars, emphasis, heading/setext/thematic markers, quotes, table pipes,
-// escapes, code, links (inline, reference, auto), images, entities, hard
-// breaks and unusual Unicode (private use, zero-width, BOM, line/paragraph
-// separators, astral).
+// escapes, code, links (inline, reference, auto), images, entities, inline
+// HTML marks (highlight, subscript, superscript), hard breaks and unusual
+// Unicode (private use, zero-width, BOM, line/paragraph separators, astral).
 const INLINE = [
   'a',
   'word',
@@ -50,6 +50,9 @@ const INLINE = [
   '1.',
   '2)',
   '~~',
+  '<mark>m</mark>',
+  '<sub>s</sub>',
+  '<sup>p</sup>',
   '<',
   '!',
   '[ ]',
