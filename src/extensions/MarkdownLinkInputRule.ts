@@ -8,15 +8,21 @@ import { MarkType } from '@tiptap/pm/model'
  * disappears and the text becomes a clickable link.
  */
 export function markdownLinkInputRule(linkType: MarkType): InputRule {
-  // Matches: [link text](url) or [link text](url "title"), but not the tail of
-  // an image `![alt](src)`, which is left to the image input rule (an escaped
-  // `\![text](url)` is still a link)
-  const linkRegex = /(?<!(?<!\\)!)\[([^\]]+)\]\(([^)"]+)(?:\s+"([^"]*)")?\)$/
+  // Matches: [link text](url) or [link text](url "title")
+  const linkRegex = /\[([^\]]+)\]\(([^)"]+)(?:\s+"([^"]*)")?\)$/
 
   return new InputRule({
     find: linkRegex,
     handler: ({ state, range, match }) => {
       const [, text, url = '', title] = match
+      // The tail of an image `![alt](src)` is left to the image input rule.
+      // Its "!" is in the same run of text as the "[": a "!" that ends code or
+      // bold before it does not open an image, nor does an escaped `\!`.
+      const $from = state.doc.resolve(range.from)
+      const before = $from.textOffset
+        ? $from.parent.textBetween(Math.max(0, $from.parentOffset - 2), $from.parentOffset)
+        : ''
+      if (/(^|[^\\])!$/.test(before)) return null
       const attrs: Record<string, string> = {
         href: url,
         target: '_blank',

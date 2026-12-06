@@ -1,13 +1,16 @@
 import { InputRule } from '@tiptap/core'
 import { NodeType } from '@tiptap/pm/model'
+import { getActivePinia } from 'pinia'
 import { getDocumentDir, resolveRelativeSrc } from '../utils/imagePathResolver'
 import { useTabsStore } from '../stores/tabs'
 
 /**
  * The folder of the document being edited. The store is read on every call: a
  * reference cached at module scope kept pointing at the first store it saw.
+ * An editor used without a store has no document folder.
  */
 function getActiveDocDir(): string | null {
+  if (!getActivePinia()) return null
   return getDocumentDir(useTabsStore().activeTab?.filePath ?? null)
 }
 

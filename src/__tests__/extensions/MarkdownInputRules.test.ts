@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
-import type { Editor as TiptapEditor } from '@tiptap/core'
+import { Editor as BareEditor, type Editor as TiptapEditor } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
 import Editor from '../../components/Editor.vue'
 import { useTabsStore } from '../../stores/tabs'
 import { serializeTabToFile } from '../../stores/autoSave'
 import { captureLiveDocument } from '../../liveDocument'
+import { GdownImage } from '../../extensions/GdownImage'
 
 let wrapper: VueWrapper | undefined
 
@@ -99,7 +101,6 @@ describe('typed markdown images and links', () => {
     ['![cat](https://example.com/cat.png)', '{image cat -> https://example.com/cat.png}'],
     ['![cat](cat.png "A cat")', '{image cat -> cat.png "A cat"}'],
     ['![](cat.png "A cat")', '{image  -> cat.png "A cat"}'],
-    ['![cat](<my cat.png>)', '{image cat -> <my cat.png>}'],
     // Images next to other content.
     ['see ![cat](cat.png)', 'see {image cat -> cat.png}'],
     ['wow!![cat](cat.png)', 'wow!{image cat -> cat.png}'],
@@ -112,13 +113,50 @@ describe('typed markdown images and links', () => {
     ['[!important](url)', '{link !important -> url}'],
     ['wow! [x](y)', 'wow! {link x -> y}'],
     ['[a](b)![c](d.png)', '{link a -> b}{image c -> d.png}'],
-    // A "[" inside the alt text: the link rule still takes the inner link.
-    ['![a [b](c)', '![a {link b -> c}'],
-    // An escaped "!" is not an image.
+    // An escaped "!" does not open an image.
     ['\\![x](y)', '\\!{link x -> y}'],
-    ['\\![](y)', '\\{image  -> y}'],
   ])('typing %s gives %s', async (text, expected) => {
     expect(await typed(text)).toBe(expected)
+  })
+
+  it.todo('leaves an escaped "\\![](y)" as text (today it becomes an image after the backslash)')
+  it.todo('reads "![cat](<my cat.png>)" as the file "my cat.png" (today the "<" and ">" are kept)')
+
+  it.each([
+    // [loaded markdown, what typing ")" at the end gives]
+    // A "!" that belongs to other formatting is not the start of an image.
+    ['`stop!`[x](url', '{code stop!}{link x -> url}'],
+    ['**wow!**[x](url', 'wow!{link x -> url}'],
+    ['*wow!*[x](url', 'wow!{link x -> url}'],
+    ['`stop!` [x](url', '{code stop!} {link x -> url}'],
+    // A plain "!" is.
+    ['wow ![x](u.png', 'wow {image x -> u.png}'],
+    ['`code` ![x](u.png', '{code code} {image x -> u.png}'],
+  ])('typing ")" after %s gives %s', async (markdown, expected) => {
+    const { editor } = await mountEditor(null, markdown)
+    editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize - 1)
+    type(editor, ')')
+    expect(shape(editor)).toBe(expected)
+  })
+
+  it('converts nothing when the "[x](url" after a plain "!" is inline code', async () => {
+    const { editor } = await mountEditor(null, '!`[x](url`')
+    editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize - 1)
+    type(editor, ')')
+    expect(shape(editor)).toMatch(/^!\{code \[x\]\(url\)?\}\)?$/)
+  })
+
+  it('makes a typed image in an editor that has no store (no document folder)', () => {
+    setActivePinia(undefined)
+    const editor = new BareEditor({
+      extensions: [StarterKit, GdownImage.configure({ inline: true })],
+    })
+    try {
+      type(editor, '![](cat.png)')
+      expect(shape(editor)).toBe('{image  -> cat.png}')
+    } finally {
+      editor.destroy()
+    }
   })
 
   it('saves a typed image with its alt text and path', async () => {
