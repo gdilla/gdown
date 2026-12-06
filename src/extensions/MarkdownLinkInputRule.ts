@@ -19,9 +19,11 @@ export function markdownLinkInputRule(linkType: MarkType): InputRule {
       // Its "!" is in the same run of text as the "[": a "!" that ends code or
       // bold before it does not open an image, nor does an escaped `\!`.
       const $from = state.doc.resolve(range.from)
-      const before = $from.textOffset
-        ? $from.parent.textBetween(Math.max(0, $from.parentOffset - 2), $from.parentOffset)
-        : ''
+      // Only this text node is read: a backslash in code before it escapes nothing.
+      const before = $from.parent.textBetween(
+        $from.parentOffset - Math.min(2, $from.textOffset),
+        $from.parentOffset,
+      )
       if (/(^|[^\\])!$/.test(before)) return null
       const attrs: Record<string, string> = {
         href: url,

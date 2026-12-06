@@ -132,6 +132,8 @@ describe('typed markdown images and links', () => {
     // A plain "!" is.
     ['wow ![x](u.png', 'wow {image x -> u.png}'],
     ['`code` ![x](u.png', '{code code} {image x -> u.png}'],
+    // A backslash inside code does not escape a plain "!" after it.
+    ['`a\\\\`![x](u.png', '{code a\\\\}{image x -> u.png}'],
   ])('typing ")" after %s gives %s', async (markdown, expected) => {
     const { editor } = await mountEditor(null, markdown)
     editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize - 1)
