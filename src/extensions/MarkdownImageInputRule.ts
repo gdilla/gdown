@@ -1,30 +1,17 @@
 import { InputRule } from '@tiptap/core'
 import { NodeType } from '@tiptap/pm/model'
+import { getActivePinia } from 'pinia'
 import { getDocumentDir, resolveRelativeSrc } from '../utils/imagePathResolver'
-import type { useTabsStore as UseTabsStore } from '../stores/tabs'
+import { useTabsStore } from '../stores/tabs'
 
 /**
- * Cached reference to the tabs store, initialized on first use.
- * Avoids circular dependency issues with dynamic import.
- */
-let tabsStoreRef: ReturnType<typeof UseTabsStore> | null = null
-
-async function ensureTabsStore(): Promise<void> {
-  if (tabsStoreRef) return
-  try {
-    const { useTabsStore } = await import('../stores/tabs')
-    tabsStoreRef = useTabsStore()
-  } catch {
-    // Store not available yet
-  }
-}
-
-/**
- * Get the active document's directory synchronously from the cached tabs store.
+ * The folder of the document being edited. The store is read on every call: a
+ * reference cached at module scope kept pointing at the first store it saw.
+ * An editor used without a store has no document folder.
  */
 function getActiveDocDir(): string | null {
-  if (!tabsStoreRef) return null
-  return getDocumentDir(tabsStoreRef.activeTab?.filePath ?? null)
+  if (!getActivePinia()) return null
+  return getDocumentDir(useTabsStore().activeTab?.filePath ?? null)
 }
 
 /**
@@ -37,9 +24,6 @@ function getActiveDocDir(): string | null {
  * webview can display them.
  */
 export function markdownImageInputRule(imageType: NodeType): InputRule {
-  // Eagerly initialize the store reference
-  ensureTabsStore()
-
   // Matches: ![alt text](url) or ![alt text](url "title")
   const imageRegex = /!\[([^\]]*)\]\(([^)"]+)(?:\s+"([^"]*)")?\)$/
 
